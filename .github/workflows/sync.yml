@@ -1,0 +1,34 @@
+# Copies working-rules.md and code-review.md into every repository that holds docs/working-rules.md,
+# within minutes of a change to the master: one pull request per repository that changes only those copies and merges itself
+# when the repository's checks pass, with no review (the owner, 7 December 2026). The robot is a GitHub
+# App installed on the owner's repositories; it writes nothing but those copies on its own branch.
+name: Copy the shared rules into every project
+on:
+  push:
+    branches: [main]
+    paths: [working-rules.md, code-review.md, scripts/sync.sh, .github/workflows/sync.yml]
+  schedule:
+    - cron: "17 * * * *" # hourly: bring a waiting pull request up to date, retry a failed one
+  workflow_dispatch:
+concurrency:
+  group: sync
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - id: app
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2.2.2
+        with:
+          app-id: ${{ secrets.RULES_APP_ID }}
+          private-key: ${{ secrets.RULES_APP_KEY }}
+          owner: ${{ github.repository_owner }}
+          permission-contents: write
+          permission-pull-requests: write
+      - run: bash scripts/sync.sh
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          MASTER_SHA: ${{ github.sha }}

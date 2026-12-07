@@ -1,0 +1,76 @@
+#!/bin/bash
+# Brings the owner's shared files in every project up to date with the master, through one pull request
+# per project on the branch shared-rules-copy:
+#   working-rules.md -> docs/working-rules.md   (the working rules)
+#   code-review.md   -> docs/code-review.md     (the review standard; the project's own review lines
+#                                                stay in its CLAUDE.md, "Code review in this project")
+# The pull request changes only these files and merges itself once the project's required checks pass
+# (the owner, 7 December 2026: no review, checks on GitHub's machines). A newer master replaces a pending
+# copy on the same branch, so a project never has more than one. A repository joins by holding
+# docs/working-rules.md once (the project-setup skill adds it).
+# DRY_RUN=1 only reports; REPOS="owner/name ..." limits the run to those repositories.
+set -uo pipefail
+BR=shared-rules-copy
+short=${MASTER_SHA:0:7}
+work=$(mktemp -d)
+header() { # purpose read_when
+  printf -- '---\npurpose: %s\nread_when: %s\nkind: living\nverified: %s at %s\n---\n\n' "$1" "$2" "$(date -u +%Y-%m-%d)" "$short"
+  printf '<!-- COPY: never edit here. Change it in the master repository claude-working-rules;\n     its robot copies it into every project. -->\n\n'
+}
+build() { # default-branch -> writes $work/docs/working-rules.md and $work/docs/code-review.md for that repository
+  mkdir -p "$work/docs"
+  { header "The owner's working rules for every project, copied word for word from the master" \
+           "Always; CLAUDE.md imports it"; cat working-rules.md; } > "$work/docs/working-rules.md"
+  { header "How every change is reviewed before it merges, the owner's standard for every repository, copied from the master" \
+           "Before opening, reviewing, answering or merging a pull request; CLAUDE.md imports it"
+    sed "s#origin/main#origin/$1#g; s#fetch origin main#fetch origin $1#g" code-review.md; } > "$work/docs/code-review.md"
+}
+FILES="docs/working-rules.md docs/code-review.md"
+# Compare without the header, whose date changes every day.
+body() { awk 'n>=2{print;next} /^---$/{n++}' "$1"; }
+same_at() { # repo ref file -> 0 when the file at that ref already holds this copy
+  local f; f=$(mktemp)
+  gh api "repos/$1/contents/$3?ref=$2" --jq .content 2>/dev/null | base64 -d > "$f" 2>/dev/null
+  [ -s "$f" ] && [ "$(body "$f")" = "$(body "$work/$3")" ]
+}
+all_same_at() { local x; for x in $FILES; do same_at "$1" "$2" "$x" || return 1; done; }
+merge_or_queue() { # repo number: merge now if nothing is required, else let GitHub merge when checks pass
+  local id; id=$(gh api "repos/$1/pulls/$2" --jq .node_id)
+  gh api graphql -f query='mutation($id:ID!){enablePullRequestAutoMerge(input:{pullRequestId:$id,mergeMethod:SQUASH}){clientMutationId}}' -f id="$id" >/dev/null 2>&1 \
+    || gh api -X PUT "repos/$1/pulls/$2/merge" -f merge_method=squash >/dev/null 2>&1 \
+    || echo "  note $1#$2: waiting (checks running, or auto-merge is off in the repository's settings)"
+}
+repos=${REPOS:-$(gh api --paginate /installation/repositories --jq '.repositories[] | select(.archived|not) | .full_name')}
+fail=0
+for r in $repos; do
+  def=$(gh api "repos/$r" --jq .default_branch) || { echo "FAIL  $r (unreadable)"; fail=1; continue; }
+  if ! gh api "repos/$r/contents/docs/working-rules.md?ref=$def" >/dev/null 2>&1; then echo "skip  $r (not joined: no docs/working-rules.md)"; continue; fi
+  build "$def"
+  pr=$(gh api "repos/$r/pulls?head=${r%%/*}:$BR&state=open" --jq '.[0].number // empty')
+  if all_same_at "$r" "$def"; then echo "same  $r"; continue; fi
+  if [ -n "$pr" ] && all_same_at "$r" "$BR"; then
+    # This copy is already waiting: only bring the branch up to date with the default branch.
+    [ "${DRY_RUN:-}" = 1 ] || gh api -X PUT "repos/$r/pulls/$pr/update-branch" >/dev/null 2>&1
+    echo "wait  $r#$pr"; merge_or_queue "$r" "$pr"; continue
+  fi
+  if [ "${DRY_RUN:-}" = 1 ]; then echo "would $r"; continue; fi
+  head=$(gh api "repos/$r/git/ref/heads/$def" --jq .object.sha)
+  gh api -X PATCH "repos/$r/git/refs/heads/$BR" -f sha="$head" -F force=true >/dev/null 2>&1 \
+    || gh api -X POST "repos/$r/git/refs" -f ref="refs/heads/$BR" -f sha="$head" >/dev/null || { echo "FAIL  $r (branch)"; fail=1; continue; }
+  ok=1
+  for x in $FILES; do
+    same_at "$r" "$BR" "$x" && continue
+    fsha=$(gh api "repos/$r/contents/$x?ref=$BR" --jq .sha 2>/dev/null)
+    gh api -X PUT "repos/$r/contents/$x" -f message="Copy the shared $(basename "$x" .md) (master $short)" \
+       -f content="$(base64 -w0 "$work/$x")" ${fsha:+-f sha="$fsha"} -f branch="$BR" >/dev/null || { echo "FAIL  $r (write $x)"; ok=0; break; }
+  done
+  [ $ok = 1 ] || { fail=1; continue; }
+  if [ -z "$pr" ]; then
+    pr=$(gh api -X POST "repos/$r/pulls" -f head="$BR" -f base="$def" \
+      -f title="Copy the shared working rules" \
+      -f body="The owner's shared rules changed in the master (claude-working-rules at $short). This pull request changes only docs/working-rules.md and docs/code-review.md, runs the project's checks on GitHub's machines and merges itself when they pass, with no review (the owner's rule of 7 December 2026)." \
+      --jq .number) || { echo "FAIL  $r (pull request)"; fail=1; continue; }
+  fi
+  echo "wrote $r#$pr"; merge_or_queue "$r" "$pr"
+done
+exit $fail
