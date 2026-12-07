@@ -65,17 +65,29 @@ for r in $repos; do
     echo "wait  $r#$pr"; merge_or_queue "$r" "$pr"; continue
   fi
   if [ "${DRY_RUN:-}" = 1 ]; then echo "would $r"; continue; fi
-  head=$(gh api "repos/$r/git/ref/heads/$def" --jq .object.sha)
-  gh api -X PATCH "repos/$r/git/refs/heads/$BR" -f sha="$head" -F force=true >/dev/null 2>&1 \
-    || gh api -X POST "repos/$r/git/refs" -f ref="refs/heads/$BR" -f sha="$head" >/dev/null || { echo "FAIL  $r (branch)"; fail=1; continue; }
-  ok=1
+  # Build one commit on top of the default branch that holds both copies, then move the branch to it in
+  # a single step. Never reset the branch to the default branch first: a waiting pull request with no
+  # changes for that moment is closed by GitHub and stays closed (7 December 2026, Rahat #1209).
+  head=$(gh api "repos/$r/git/ref/heads/$def" --jq .object.sha) &&
+  tree=$(gh api "repos/$r/git/commits/$head" --jq .tree.sha) || { echo "FAIL  $r (read $def)"; fail=1; continue; }
+  entries='[]'; ok=1
   for x in $FILES; do
-    same_at "$r" "$BR" "$x" && continue
-    fsha=$(gh api "repos/$r/contents/$x?ref=$BR" --jq .sha 2>/dev/null)
-    gh api -X PUT "repos/$r/contents/$x" -f message="Copy the shared $(basename "$x" .md) (master $short)" \
-       -f content="$(base64 -w0 "$work/$x")" ${fsha:+-f sha="$fsha"} -f branch="$BR" >/dev/null || { echo "FAIL  $r (write $x)"; ok=0; break; }
+    blob=$(jq -n --rawfile c <(base64 -w0 "$work/$x") '{content:$c, encoding:"base64"}' \
+           | gh api -X POST "repos/$r/git/blobs" --input - --jq .sha) || { ok=0; break; }
+    entries=$(jq -c --arg p "$x" --arg s "$blob" '. + [{path:$p, mode:"100644", type:"blob", sha:$s}]' <<<"$entries")
   done
-  [ $ok = 1 ] || { fail=1; continue; }
+  [ $ok = 1 ] &&
+  newtree=$(jq -n --arg b "$tree" --argjson t "$entries" '{base_tree:$b, tree:$t}' \
+            | gh api -X POST "repos/$r/git/trees" --input - --jq .sha) &&
+  commit=$(jq -n --arg m "Copy the shared rules (master $short)" --arg t "$newtree" --arg p "$head" \
+            '{message:$m, tree:$t, parents:[$p]}' | gh api -X POST "repos/$r/git/commits" --input - --jq .sha) \
+    || { echo "FAIL  $r (commit)"; fail=1; continue; }
+  gh api -X PATCH "repos/$r/git/refs/heads/$BR" -f sha="$commit" -F force=true >/dev/null 2>&1 \
+    || gh api -X POST "repos/$r/git/refs" -f ref="refs/heads/$BR" -f sha="$commit" >/dev/null || { echo "FAIL  $r (branch)"; fail=1; continue; }
+  if [ -n "$pr" ] && [ "$(gh api "repos/$r/pulls/$pr" --jq .state)" != open ]; then
+    # Closed under us anyway: reopen it, or open a new one below.
+    gh api -X PATCH "repos/$r/pulls/$pr" -f state=open >/dev/null 2>&1 && echo "  reopened $r#$pr" || pr=
+  fi
   if [ -z "$pr" ]; then
     pr=$(gh api -X POST "repos/$r/pulls" -f head="$BR" -f base="$def" \
       -f title="Copy the shared working rules" \
