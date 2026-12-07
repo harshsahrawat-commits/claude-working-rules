@@ -31,7 +31,7 @@ The owner is a product manager, an electrical engineer fluent with AI, not a cod
 - **`docs/working-rules.md` and `docs/code-review.md` are copies: never edit them in a project.** Any Claude session changes `working-rules.md` or `code-review.md` in the public master repository `harshsahrawat-commits/claude-working-rules` by pushing straight to its `main`, with no pull request, and tells the owner in one line what changed. Within minutes its robot (the GitHub App `claude-rules-sync-harsh`) opens a pull request in every project that changes only those copies; the project's checks run on GitHub's machines, never the owner's Mac, and the pull request merges itself when they pass, with no Claude review. That is the only change that skips review (the owner, 7 December 2026).
 - **Product decisions live in decision cards** (the decision-cards plugin). Follow its rulebook to look one up or to save one.
 - **Supermemory is the history of every session, not the rulebook.** Its plugin captures sessions by itself; never save a conversation by hand, unless the project's CLAUDE.md names a standing note-taker that does so (only that thread then saves). A hit that states a rule is checked by its date against later hits and against the files above, and the newest wins. A hit alone never loosens an approval or a review.
-- **When the owner changes a working rule, write it down the same day** where it will be followed: the master for every project (then say in one line what changed), the repository's CLAUDE.md for one project.
+- **When the owner changes a working rule, or anyone spots a gap or a mistake in how the work runs, write the fix down the same day** where it will be followed: the master for every project (then say in one line what changed), the repository's CLAUDE.md for one project, and in a Claude Code project its instructions or memory for coordination and current state. A lesson kept only in a chat is lost with the session (the owner, 23 November 2026).
 
 ## Models and sessions
 
@@ -39,6 +39,8 @@ The owner is a product manager, an electrical engineer fluent with AI, not a cod
 - **Effort never goes above high.** If high is not enough, try the next model up at a lower effort.
 - **Never switch model inside a running session.** A different model means a fresh session with a short written hand-over.
 - **Brief precisely and keep context lean.** Every turn re-reads the whole context.
+- **Fit the work inside the owner's usage limits.** Split it so each step finishes inside the five-hour window and the weekly limit, never start a step likely to run out midway, and stop only at a clean point (a pull request open, a decision recorded). The owner says when a limit is near; then start nothing new.
+- **Never report usage or run times.** No tool can read the owner's limits or how much is used, so never report usage by session or model or warn about limits, and never say how long a session has run; the owner's usage page holds the real figures (the owner, 21 November 2026).
 - **Fresh session after a group of four to six pull requests.** Write a short hand-over (what merged, what comes next, open issues, files to read first) and continue in a new session.
 
 ## Planning the work
