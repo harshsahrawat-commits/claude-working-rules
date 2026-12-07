@@ -1,0 +1,46 @@
+# Keeps this public repository safe and its copies current (the owner, 7 December 2026):
+# 1. On every push, the public check's tests run and every file here is scanned, so nothing private stays
+#    unnoticed (scripts/public_check.py; a failure shows the file, line and reason, never the text).
+# 2. Once an hour, and whenever the weekly watch asks, each joined project's CLAUDE.md is copied into
+#    projects/<repository>/ through the public check (scripts/copy_claude_md.py, projects/projects.json).
+# The rules robot's key only reads the projects; this workflow's own token saves the copies here.
+name: Check the master and copy each project's CLAUDE.md
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "41 * * * *"
+  workflow_dispatch:
+concurrency:
+  group: copies
+  cancel-in-progress: false
+permissions:
+  contents: write
+jobs:
+  copies:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - name: Test the public check and scan this repository
+        run: |
+          python3 -m unittest scripts/test_public_check.py
+          python3 scripts/public_check.py --scan $(git ls-files)
+      - id: app
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2.2.2
+        with:
+          app-id: ${{ secrets.RULES_APP_ID }}
+          private-key: ${{ secrets.RULES_APP_KEY }}
+          owner: ${{ github.repository_owner }}
+          permission-contents: read
+      - name: Copy each project's CLAUDE.md through the public check
+        run: python3 scripts/copy_claude_md.py
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+      - name: Save the copies
+        run: |
+          git add projects
+          git diff --cached --quiet && { echo "No change."; exit 0; }
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -q -m "Copy the projects' CLAUDE.md files, checked"
+          for i in 1 2 3; do git pull -q --rebase origin main && git push -q origin HEAD:main && exit 0; sleep 5; done
+          exit 1

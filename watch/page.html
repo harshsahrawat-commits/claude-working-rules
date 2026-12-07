@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Anthropic watch</title>
+<meta name="claude:search" content="A weekly sheet of what Anthropic published about building with Claude and what it would change in one person's way of working. Numbered suggestions to answer yes, no or later, the counts of pages read, and earlier weeks with their answers. Blue cyanotype look, like a contact sheet.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Lexend:wght@400;500;600&family=Newsreader:opsz,wght@6..72,500;6..72,600&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a weekly sheet read on Saturday morning, calm and exact
+   IDEA a cyanotype contact sheet: each week is one exposure of everything Anthropic published
+   PICTURE the exposure strip: one band per kind of source, its length the pages read, its bright part the pages that changed
+   COLOUR the owner's cyanotype palette only: exposure ground, deep wash panels, chalk ink, one light-leak accent
+   TYPE Newsreader headings, Lexend text
+   LAYOUT laptop: title and status left, exposure strip right, then the numbered items full width; phone: stacked */
+:root{color-scheme:dark;--bg:#143C7D;--deep:#0D2A5C;--over:#2558A8;--ink:#EAF0F8;--faded:#93AEDA;--leak:#9EE6FF;--line:rgba(234,240,248,.14);--line2:rgba(234,240,248,.30);--grid:rgba(158,230,255,.07);--panel:rgba(13,42,92,.86)}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);background-size:32px 32px;color:var(--ink);font:16px/1.55 Lexend,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:Newsreader,Georgia,serif;font-weight:600;letter-spacing:-.02em;line-height:1.08;margin:0;text-wrap:balance}
+h1{font-size:clamp(34px,5vw,52px)}
+h2{font-size:clamp(26px,3.2vw,34px);margin-bottom:14px}
+h3{font-size:22px;font-weight:500}
+a{color:var(--leak)}
+.band{padding:clamp(28px,4vw,56px) max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+.first{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(24px,4vw,56px);align-items:start}
+.status{margin:14px 0 0;color:var(--faded);max-width:44ch}
+.status b{color:var(--ink);font-weight:500}
+.answer{margin-top:20px;padding:14px 16px;background:var(--panel);border:1px solid var(--line2);border-radius:6px}
+.answer code{color:var(--leak);font-family:Lexend,sans-serif;font-weight:500}
+.strip{background:var(--deep);border:1px solid var(--line);border-radius:6px;padding:18px}
+.row{display:grid;grid-template-columns:8.5em minmax(0,1fr) 5.5em;gap:12px;align-items:center;padding:9px 0;border-top:1px solid var(--line)}
+.row:first-of-type{border-top:0}
+.row .name{color:var(--faded);font-size:14px}
+.bar{height:22px;background:var(--over);border-radius:3px;position:relative;overflow:hidden}
+.bar i{position:absolute;inset:0 auto 0 0;background:var(--leak)}
+.row .n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.key{display:flex;flex-wrap:wrap;gap:16px;margin-top:12px;font-size:13px;color:var(--faded)}
+.key span::before{content:"";display:inline-block;width:12px;height:12px;border-radius:2px;margin-right:6px;vertical-align:-1px;background:var(--over)}
+.key span.c::before{background:var(--leak)}
+.items{display:grid;gap:14px}
+.item{display:grid;grid-template-columns:3em minmax(0,1fr);gap:14px;padding:18px;background:var(--panel);border:1px solid var(--line);border-radius:6px}
+.num{font-family:Newsreader,serif;font-size:34px;line-height:1;color:var(--leak)}
+.item h3{margin-bottom:10px}
+.facts{display:grid;grid-template-columns:9em minmax(0,1fr);gap:6px 14px;margin:0}
+.facts dt{color:var(--faded);font-size:14px}
+.facts dd{margin:0}
+.tag{display:inline-block;padding:2px 10px;border-radius:99px;border:1px solid var(--line2);font-size:13px;margin-right:6px;white-space:nowrap}
+.tag.yes{border-color:var(--leak);color:var(--leak)}
+.quiet{color:var(--faded)}
+.empty{padding:22px;border:1px dashed var(--line2);border-radius:6px;color:var(--faded)}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:18px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{background:var(--deep);color:var(--faded);font-weight:500}
+td.r,th.r{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+details{margin-top:10px}
+summary{cursor:pointer;color:var(--leak)}
+footer{color:var(--faded);font-size:14px}
+@media(min-width:900px){.cols>div:last-child{position:sticky;top:16px;align-self:start}}
+@media(max-width:820px){.first{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.row{grid-template-columns:6.5em minmax(0,1fr) 4.5em}.item{grid-template-columns:minmax(0,1fr);gap:6px}.facts{grid-template-columns:minmax(0,1fr)}.facts dt{margin-top:6px}table{font-size:13px}th,td{padding:6px 4px}}
+@media(prefers-reduced-motion:no-preference){.bar i{transition:width .6s ease}}
+</style>
+</head>
+<body>
+<section class="band"><div class="wrap first">
+  <div>
+    <h1 id="title">Anthropic watch</h1>
+    <p class="status" id="status"></p>
+    <div class="answer" id="answer"></div>
+  </div>
+  <div class="strip" aria-label="Pages read this week, by kind of source">
+    <div id="rows"></div>
+    <div class="key"><span>pages read</span><span class="c">new or changed</span></div>
+  </div>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap">
+  <h2 id="weekhead">This week</h2>
+  <div class="items" id="items"></div>
+  <div id="extra"></div>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap">
+  <h2>Earlier weeks</h2>
+  <div id="history"></div>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap cols">
+  <div>
+    <h2>What it reads</h2>
+    <div class="scroll"><table><thead><tr><th>Source</th><th class="r">Pages</th></tr></thead><tbody id="sources"></tbody></table></div>
+  </div>
+  <div>
+    <h2>How it works</h2>
+    <p>Every Saturday about 7:25 AM IST a cloud task on your account downloads every page on the list, live that day, and compares what is new or changed with how you work: the shared rules, your Mac's CLAUDE.md, each project's CLAUDE.md and the starter project instructions, all in the master repository.</p>
+    <p>It suggests at most 7 changes a week, retirements first. Nothing changes until you answer in that Saturday's session. A "no" never comes back unless Anthropic changes that page again; a "later" comes back after four weeks.</p>
+    <p class="quiet">Anthropic's pages are read by a plain download, or by Firecrawl with no stored copy when a site blocks it; never from an older copy.</p>
+  </div>
+</div></section>
+
+<footer class="band" style="padding-top:0"><div class="wrap" id="foot"></div></footer>
+
+<script type="application/json" id="data">
+{"updated":"","next_run":"Saturday 12 December 2026, 7:25 AM IST","weeks":[],"sources":[]}
+</script>
+<script>
+{
+const D = JSON.parse(document.getElementById("data").textContent);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]));
+const link = (href, text) => /^https:\/\//.test(href || "") ? `<a href="${esc(href)}">${esc(text || href)}</a>` : esc(text || "");
+const week = D.weeks[0];
+const $ = id => document.getElementById(id);
+const fmt = n => Number(n || 0).toLocaleString("en-IN");
+
+$("status").innerHTML = week
+  ? `Last run <b>${esc(week.date)}</b>: ${fmt(week.read && week.read.direct)} pages read directly, ${fmt(week.read && week.read.firecrawl)} through Firecrawl, ${fmt(week.read && week.read.not_read)} not read. Next run <b>${esc(D.next_run)}</b>.`
+  : `The first run is <b>${esc(D.next_run)}</b>. It reads all of about 2,800 pages live that day and compares them with how you work.`;
+$("answer").innerHTML = week && week.items && week.items.length
+  ? `Answer in that Saturday's session, opened from the Mac app's Scheduled page, like <code>1 yes, 2 no, 3 later</code>.`
+  : `Nothing to answer yet. When there is, you answer in that Saturday's session, like <code>1 yes, 2 no, 3 later</code>.`;
+
+const groups = (week && week.groups) || D.sources.reduce((a, s) => { const g = a.find(x => x.group === s.group) || (a.push({group: s.group, pages: 0, changed: 0}), a[a.length - 1]); g.pages += Number(s.pages) || 0; return a; }, []);
+const max = Math.max(1, ...groups.map(g => g.pages));
+$("rows").innerHTML = groups.map(g => `<div class="row"><span class="name">${esc(g.group)}</span><div class="bar" style="width:${Math.max(4, g.pages / max * 100)}%"><i style="width:${g.pages ? Math.min(100, (g.changed || 0) / g.pages * 100) : 0}%"></i></div><span class="n">${fmt(g.pages)}</span></div>`).join("");
+
+const card = it => `<article class="item"><div class="num">${esc(it.n)}</div><div>
+  <h3>${esc(it.title)}</h3>
+  <dl class="facts">
+    ${it.anthropic ? `<dt>Anthropic says</dt><dd>${esc(it.anthropic)} ${link(it.link, it.page_date ? "(" + it.page_date + ")" : "(source)")}</dd>` : ""}
+    ${it.quotes ? `<dt>Where it repeats</dt><dd>${it.quotes.map(q => `${esc(q.file)} line ${esc(q.line)}: “${esc(q.text)}”`).join("<br>")}</dd>` : ""}
+    ${it.today ? `<dt>We do today</dt><dd>${esc(it.today)}</dd>` : ""}
+    ${it.change ? `<dt>The change</dt><dd>${esc(it.change)}</dd>` : ""}
+    ${it.why ? `<dt>Why</dt><dd>${esc(it.why)}</dd>` : ""}
+    <dt>Recommended</dt><dd><span class="tag ${it.recommend === "yes" ? "yes" : ""}">${esc(it.recommend || "")}</span>${it.answer ? `<span class="tag">You said: ${esc(it.answer)}</span>` : ""}</dd>
+  </dl></div></article>`;
+
+if (week) {
+  $("weekhead").textContent = `This week, ${week.date}`;
+  const all = [...(week.retirements || []), ...(week.items || []), ...(week.repeated || [])];
+  $("items").innerHTML = all.length ? all.map(card).join("") : `<div class="empty">Checked, nothing to change.</div>`;
+  const nr = week.not_read || [], ck = week.checks || [];
+  $("extra").innerHTML =
+    (nr.length ? `<details><summary>Not read this week (${nr.length})</summary><ul>${nr.map(x => `<li>${link(x.url, x.url)} ${esc(x.why || "")}</li>`).join("")}</ul></details>` : "") +
+    (ck.length ? `<details><summary>The run's own checks (${ck.filter(c => c.result === "passed").length} of ${ck.length} passed)</summary><ul>${ck.map(c => `<li>${esc(c.check)}: ${esc(c.result)}${c.note ? ", " + esc(c.note) : ""}</li>`).join("")}</ul></details>` : "");
+} else {
+  $("items").innerHTML = `<div class="empty">Waiting for the first run.</div>`;
+}
+
+const past = D.weeks.slice(1);
+$("history").innerHTML = past.length ? past.map(w => `<details><summary>${esc(w.date)}: ${[...(w.retirements || []), ...(w.items || []), ...(w.repeated || [])].length || "nothing to change"}${[...(w.retirements || []), ...(w.items || []), ...(w.repeated || [])].length ? " items" : ""}</summary><div class="items" style="margin-top:12px">${[...(w.retirements || []), ...(w.items || []), ...(w.repeated || [])].map(card).join("")}</div></details>`).join("") : `<p class="quiet">None yet.</p>`;
+
+$("sources").innerHTML = D.sources.map(s => `<tr><td>${link(s.url, s.name)}<div class="quiet" style="font-size:13px">${esc(s.group)}${s.note ? ", " + esc(s.note) : ""}</div></td><td class="r">${esc(s.pages_label || fmt(s.pages))}</td></tr>`).join("");
+$("foot").textContent = D.updated ? `Updated ${D.updated}. Every week's text is also kept in the master repository's digests folder.` : "Every week's text will also be kept in the master repository's digests folder.";
+}
+</script>
+</body>
+</html>

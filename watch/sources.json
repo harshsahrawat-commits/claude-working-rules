@@ -1,0 +1,190 @@
+{
+ "about": "What the weekly Anthropic watch reads (the owner, 7 December 2026). kind: llms = an llms.txt index of pages; sitemap = a sitemap.xml; rss = a feed; links = the links on one page; page = one page; changelog = one page whose new sections are reported one by one; tags = a GitHub repository's release tags; titles = new addresses only, pages not read. allow: true means the site must be in the cloud environment's Allowed domains (claude.dev, academy.claude.com); if it is blocked, the run reads those pages with Firecrawl (maxAge 0) instead. Every page is read live on the day of the run; nothing comes from a stored copy. The help center's release notes article now forwards to claude.com/changelog, so the Claude apps changelog covers both (checked 7 December 2026).",
+ "sources": [
+  {
+   "id": "claude-code-docs",
+   "group": "Docs",
+   "name": "Claude Code docs",
+   "kind": "llms",
+   "index": "https://code.claude.com/docs/llms.txt",
+   "include": "^https://code\\.claude\\.com/docs/en/.+\\.md$",
+   "exclude": "/(changelog|whats-new)\\.md$"
+  },
+  {
+   "id": "platform-docs",
+   "group": "Docs",
+   "name": "Claude Platform docs",
+   "kind": "llms",
+   "index": "https://platform.claude.com/docs/llms.txt",
+   "include": "^https://platform\\.claude\\.com/docs/en/.+\\.md$",
+   "exclude": "^https://platform\\.claude\\.com/docs/en/(api/[^/]+/|release-notes/overview\\.md$|about-claude/model-deprecations\\.md$)"
+  },
+  {
+   "id": "claude-app-docs",
+   "group": "Docs",
+   "name": "Claude app docs",
+   "kind": "llms",
+   "index": "https://claude.com/docs/llms.txt",
+   "include": "^https://claude\\.com/docs/.+\\.md$",
+   "exclude": "^https://claude\\.com/docs/(government|claude-science|claude-science-in-claude)/"
+  },
+  {
+   "id": "help-center",
+   "group": "Docs",
+   "name": "Help center (English)",
+   "kind": "sitemap",
+   "index": "https://support.claude.com/sitemap.xml",
+   "include": "^https://support\\.claude\\.com/en/(articles|collections)/",
+   "exclude": "/articles/12138966-release-notes$"
+  },
+  {
+   "id": "model-retirements",
+   "group": "Changelogs",
+   "name": "Model retirements",
+   "kind": "changelog",
+   "top": true,
+   "index": "https://platform.claude.com/docs/en/about-claude/model-deprecations.md"
+  },
+  {
+   "id": "claude-code-changelog",
+   "group": "Changelogs",
+   "name": "Claude Code changelog",
+   "kind": "changelog",
+   "index": "https://code.claude.com/docs/en/changelog.md"
+  },
+  {
+   "id": "claude-code-whats-new",
+   "group": "Changelogs",
+   "name": "Claude Code \"What's new\"",
+   "kind": "changelog",
+   "index": "https://code.claude.com/docs/en/whats-new.md"
+  },
+  {
+   "id": "platform-release-notes",
+   "group": "Changelogs",
+   "name": "Claude Platform release notes",
+   "kind": "changelog",
+   "index": "https://platform.claude.com/docs/en/release-notes/overview.md"
+  },
+  {
+   "id": "claude-apps-changelog",
+   "group": "Changelogs",
+   "name": "Claude apps changelog",
+   "kind": "sitemap",
+   "index": "https://claude.com/sitemap.xml",
+   "include": "^https://claude\\.com/changelog(/[^/]+)?$"
+  },
+  {
+   "id": "agent-sdk-python",
+   "group": "Changelogs",
+   "name": "Agent SDK for Python",
+   "kind": "changelog",
+   "index": "https://raw.githubusercontent.com/anthropics/claude-agent-sdk-python/main/CHANGELOG.md"
+  },
+  {
+   "id": "agent-sdk-typescript",
+   "group": "Changelogs",
+   "name": "Agent SDK for TypeScript",
+   "kind": "changelog",
+   "index": "https://raw.githubusercontent.com/anthropics/claude-agent-sdk-typescript/main/CHANGELOG.md"
+  },
+  {
+   "id": "claude-code-action",
+   "group": "Changelogs",
+   "name": "Claude Code GitHub Action releases",
+   "kind": "tags",
+   "index": "https://github.com/anthropics/claude-code-action"
+  },
+  {
+   "id": "skills-repo",
+   "group": "Changelogs",
+   "name": "Anthropic skills",
+   "kind": "page",
+   "index": "https://raw.githubusercontent.com/anthropics/skills/main/README.md"
+  },
+  {
+   "id": "official-plugins",
+   "group": "Changelogs",
+   "name": "Official plugin directory",
+   "kind": "page",
+   "index": "https://raw.githubusercontent.com/anthropics/claude-plugins-official/main/.claude-plugin/marketplace.json"
+  },
+  {
+   "id": "claude-dev",
+   "group": "Guidance",
+   "name": "claude.dev",
+   "kind": "sitemap",
+   "allow": true,
+   "index": "https://claude.dev/sitemap.xml",
+   "include": "^https://claude\\.dev/"
+  },
+  {
+   "id": "engineering",
+   "group": "Guidance",
+   "name": "Anthropic Engineering",
+   "kind": "links",
+   "index": "https://www.anthropic.com/engineering",
+   "include": "^https://www\\.anthropic\\.com/(engineering|research)/[a-z0-9-]+$",
+   "base": "https://www.anthropic.com"
+  },
+  {
+   "id": "claude-blog",
+   "group": "Guidance",
+   "name": "Claude blog",
+   "kind": "sitemap",
+   "index": "https://claude.com/sitemap.xml",
+   "include": "^https://claude\\.com/(blog|resources/articles)/[^/]+$"
+  },
+  {
+   "id": "claude-guides",
+   "group": "Guidance",
+   "name": "Claude guides and best practices",
+   "kind": "sitemap",
+   "index": "https://claude.com/sitemap.xml",
+   "include": "^https://claude\\.com/resources/(guides|best-practices|collections)(/[^/]+){0,2}$"
+  },
+  {
+   "id": "anthropic-news",
+   "group": "Guidance",
+   "name": "Anthropic news and model pages",
+   "kind": "sitemap",
+   "index": "https://www.anthropic.com/sitemap.xml",
+   "include": "^https://www\\.anthropic\\.com/(news/[^/]+|claude/(opus|sonnet|haiku|fable|mythos)|system-cards)$"
+  },
+  {
+   "id": "cookbook",
+   "group": "Guidance",
+   "name": "Claude cookbook",
+   "kind": "links",
+   "index": "https://platform.claude.com/cookbook",
+   "include": "^https://platform\\.claude\\.com/cookbook/[a-z0-9-]+$",
+   "exclude": "/cookbook/(og|assets)$",
+   "base": "https://platform.claude.com"
+  },
+  {
+   "id": "academy",
+   "group": "Guidance",
+   "name": "Claude Academy (English: building courses, tutorials, products)",
+   "kind": "sitemap",
+   "allow": true,
+   "index": "https://academy.claude.com/sitemap.xml",
+   "include": "^https://academy\\.claude\\.com/(courses/(claude-101|claude-code-101|claude-code-in-action|introduction-to-claude-cowork|introduction-to-claude-tag|claude-platform-101|introduction-to-model-context-protocol|model-context-protocol-advanced-topics|introduction-to-subagents|introduction-to-agent-skills|ai-native-sdlc-playbook|building-effective-human-agent-teams|building-with-the-claude-api|tool-use-with-the-messages-api|introduction-to-evals)(/|$)|tutorials/|products/)"
+  },
+  {
+   "id": "code-with-claude-sessions",
+   "group": "Talks",
+   "name": "Code with Claude sessions (titles only)",
+   "kind": "titles",
+   "index": "https://claude.com/sitemap.xml",
+   "include": "^https://claude\\.com/code-with-claude/session/[^/]+$"
+  },
+  {
+   "id": "webinars",
+   "group": "Talks",
+   "name": "Webinars (titles only)",
+   "kind": "titles",
+   "index": "https://claude.com/sitemap.xml",
+   "include": "^https://claude\\.com/resources/webinars/[^/]+$"
+  }
+ ]
+}

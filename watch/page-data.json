@@ -1,0 +1,158 @@
+{
+ "updated": "7 December 2026, before the first run",
+ "next_run": "Saturday 12 December 2026, 7:25 AM IST",
+ "sources": [
+  {
+   "group": "Docs",
+   "name": "Claude Code docs",
+   "url": "https://code.claude.com/docs",
+   "pages": 219
+  },
+  {
+   "group": "Docs",
+   "name": "Claude Platform docs",
+   "url": "https://platform.claude.com/docs",
+   "pages": 379
+  },
+  {
+   "group": "Docs",
+   "name": "Claude app docs",
+   "url": "https://claude.com/docs",
+   "pages": 211
+  },
+  {
+   "group": "Docs",
+   "name": "Help center (English)",
+   "url": "https://support.claude.com",
+   "pages": 412
+  },
+  {
+   "group": "Changelogs",
+   "name": "Model retirements",
+   "url": "https://platform.claude.com/docs/en/about-claude/model-deprecations",
+   "pages": 1,
+   "note": "new entries one by one"
+  },
+  {
+   "group": "Changelogs",
+   "name": "Claude Code changelog",
+   "url": "https://code.claude.com/docs/en/changelog",
+   "pages": 1,
+   "note": "new entries one by one"
+  },
+  {
+   "group": "Changelogs",
+   "name": "Claude Code \"What's new\"",
+   "url": "https://code.claude.com/docs/en/whats-new",
+   "pages": 1,
+   "note": "new entries one by one"
+  },
+  {
+   "group": "Changelogs",
+   "name": "Claude Platform release notes",
+   "url": "https://platform.claude.com/docs/en/release-notes/overview",
+   "pages": 1,
+   "note": "new entries one by one"
+  },
+  {
+   "group": "Changelogs",
+   "name": "Claude apps changelog",
+   "url": "https://claude.com/changelog",
+   "pages": 277
+  },
+  {
+   "group": "Changelogs",
+   "name": "Agent SDK for Python",
+   "url": "https://github.com/anthropics/claude-agent-sdk-python",
+   "pages": 1,
+   "note": "new entries one by one"
+  },
+  {
+   "group": "Changelogs",
+   "name": "Agent SDK for TypeScript",
+   "url": "https://github.com/anthropics/claude-agent-sdk-typescript",
+   "pages": 1,
+   "note": "new entries one by one"
+  },
+  {
+   "group": "Changelogs",
+   "name": "Claude Code GitHub Action releases",
+   "url": "https://github.com/anthropics/claude-code-action",
+   "pages": 363,
+   "note": "release names only"
+  },
+  {
+   "group": "Changelogs",
+   "name": "Anthropic skills",
+   "url": "https://github.com/anthropics/skills",
+   "pages": 1
+  },
+  {
+   "group": "Changelogs",
+   "name": "Official plugin directory",
+   "url": "https://github.com/anthropics/claude-plugins-official",
+   "pages": 1
+  },
+  {
+   "group": "Guidance",
+   "name": "claude.dev",
+   "url": "https://claude.dev",
+   "pages": 25,
+   "pages_label": "about 25",
+   "note": "needs the environment to allow it"
+  },
+  {
+   "group": "Guidance",
+   "name": "Anthropic Engineering",
+   "url": "https://www.anthropic.com/engineering",
+   "pages": 23
+  },
+  {
+   "group": "Guidance",
+   "name": "Claude blog",
+   "url": "https://claude.com/blog",
+   "pages": 302
+  },
+  {
+   "group": "Guidance",
+   "name": "Claude guides and best practices",
+   "url": "https://claude.com/resources/guides",
+   "pages": 155
+  },
+  {
+   "group": "Guidance",
+   "name": "Anthropic news and model pages",
+   "url": "https://www.anthropic.com/news",
+   "pages": 290
+  },
+  {
+   "group": "Guidance",
+   "name": "Claude cookbook",
+   "url": "https://platform.claude.com/cookbook",
+   "pages": 100
+  },
+  {
+   "group": "Guidance",
+   "name": "Claude Academy (English: building courses, tutorials, products)",
+   "url": "https://academy.claude.com",
+   "pages": 390,
+   "pages_label": "about 390",
+   "note": "needs the environment to allow it"
+  },
+  {
+   "group": "Talks",
+   "name": "Code with Claude sessions (titles only)",
+   "url": "https://claude.com/code-with-claude",
+   "pages": 139,
+   "note": "titles only"
+  },
+  {
+   "group": "Talks",
+   "name": "Webinars (titles only)",
+   "url": "https://claude.com/resources/webinars",
+   "pages": 127,
+   "note": "titles only"
+  }
+ ],
+ "weeks": []
+}
