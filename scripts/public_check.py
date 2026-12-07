@@ -1,27 +1,30 @@
 #!/usr/bin/env python3
-"""The public check: clears a file before a copy of it is saved in this public repository.
+"""The public check: clears a file before it is saved in this public repository.
 
-This repository is public, so every file copied into it from a private place (a project's CLAUDE.md, the
-Mac's ~/.claude/CLAUDE.md) passes this check first (the owner, 7 December 2026: "no secrets, keys, private
-paths, personal details or children's data; any file or line that fails is left out and listed, never
-pushed").
+This repository is public. Two kinds of file pass this check:
 
-- Anything that looks like a secret or a key leaves the WHOLE file out: the copy is not written, and the
-  last checked copy stays as it was.
-- A line with a private path, an email address, a phone number, an ID number, a person's name, a school's
-  name, children's data, a private host or a private word is replaced by a marker that names the line and
-  the reason, never the text.
-- The report lists only line numbers and reasons, so it is safe to print in a public log.
+- The copies (projects/<repository>/CLAUDE.md, mac/CLAUDE.md) go in WHOLE, as the owner wrote them: no line
+  is left out (the owner, 7 December 2026, 20:38 UTC, in place of leaving private lines out). Only
+  something shaped like a secret or a key holds a copy back: the copy is not written, the last one stays,
+  and the weekly watch tells the owner. Use --whole for these.
+- The master's own text (the rules, the starter, the watch's notes) must also hold no private path, email
+  address, phone number, ID number, person's name, school's name, children's data, private host or private
+  word. Copying in, such a line is replaced by a marker that names the line and the reason, never the
+  text; the scan (--scan) fails on it.
 
-Private words that must never appear (a made-up school's name, names from test data) are kept as sha256
-fingerprints in scripts/public-check-words.sha256, so this public repository never spells them out. Add one
-with: python3 scripts/public_check.py --fingerprint "word or phrase" >> scripts/public-check-words.sha256
+Anything secret-shaped always leaves the WHOLE file out. The report lists only line numbers and reasons, so
+it is safe to print in a public log.
+
+Private words that must never appear in the master's own text (a made-up school's name, names from test
+data) are kept as sha256 fingerprints in scripts/public-check-words.sha256, so this public repository never
+spells them out. Add one with:
+  python3 scripts/public_check.py --fingerprint "word or phrase" >> scripts/public-check-words.sha256
 Plain extra words can also come from a file named by --words or from the environment variable
 PUBLIC_CHECK_PRIVATE_WORDS (one per line), which stay outside the repository.
 
 Usage:
-  public_check.py SOURCE --name NAME [--out FILE] [--report FILE.json] [--words FILE]
-  public_check.py --scan PATH...        (exit 1 if any file would lose a line; used on the master itself)
+  public_check.py SOURCE --name NAME [--whole] [--out FILE] [--report FILE.json] [--words FILE]
+  public_check.py --scan PATH...   (exit 1 on any finding; the copies are scanned for secrets alone)
 Exit codes: 0 written (lines may have been left out), 2 whole file left out, 1 error or --scan finding.
 Works on the Python that ships with macOS (3.9) and on GitHub's machines; standard library only.
 """
@@ -35,7 +38,10 @@ import re
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
 FINGERPRINTS = os.path.join(HERE, "public-check-words.sha256")
+# The copies, which go in whole: only a secret holds one back.
+COPY_PATH = re.compile(r"^(?:projects/[^/]+|mac)/CLAUDE\.md$")
 
 # The owner's own name and handle are already public (the repository URL and README), so they may stay.
 OWNER_WORDS = {"Harsh", "harshsahrawat-commits"}
@@ -221,13 +227,21 @@ def line_reason(line, prints):
     return None
 
 
-def check_text(text, prints):
-    """Returns (status, cleaned_text_or_None, findings). findings: list of {line, reason}."""
+def is_copy(path):
+    """True for a copy of a project's or the Mac's CLAUDE.md, given its path inside this repository."""
+    return bool(COPY_PATH.match(path.replace(os.sep, "/")))
+
+
+def check_text(text, prints, whole=False):
+    """Returns (status, cleaned_text_or_None, findings). findings: list of {line, reason}.
+    whole=True is for the copies: the text stays as it is unless it holds something shaped like a secret."""
     lines = text.split("\n")
     for i, ln in enumerate(lines, 1):
         s = secret_in(ln)
         if s:
             return "file-left-out", None, [{"line": i, "reason": "secret (%s)" % s}]
+    if whole:
+        return "clean", text, []
     out, findings = [], []
     for i, ln in enumerate(lines, 1):
         r = line_reason(ln, prints)
@@ -253,6 +267,8 @@ def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     p.add_argument("source", nargs="*")
     p.add_argument("--name", help="the name the report uses for the file (never its private path)")
+    p.add_argument("--whole", action="store_true",
+                   help="a copy of a CLAUDE.md: keep every line, hold the file back only for a secret")
     p.add_argument("--out")
     p.add_argument("--report")
     p.add_argument("--words", help="a file of extra private words, one per line, kept outside this repository")
@@ -268,9 +284,10 @@ def main(argv=None):
         for path in a.source:
             if os.path.abspath(path) == os.path.abspath(__file__):
                 continue  # this file holds the check's own patterns, not private data
+            rel = os.path.relpath(os.path.abspath(path), ROOT)
             try:
                 with open(path, encoding="utf-8") as f:
-                    status, _, findings = check_text(f.read(), prints)
+                    status, _, findings = check_text(f.read(), prints, whole=is_copy(rel))
             except UnicodeDecodeError:
                 continue
             for fd in findings:
@@ -285,7 +302,7 @@ def main(argv=None):
     except (OSError, UnicodeDecodeError):
         status, cleaned, findings = "file-left-out", None, [{"line": 0, "reason": "unreadable or not text"}]
     else:
-        status, cleaned, findings = check_text(text, prints)
+        status, cleaned, findings = check_text(text, prints, whole=a.whole)
     report = {"file": a.name, "status": status, "left_out": findings}
     if a.report:
         with open(a.report, "w", encoding="utf-8") as f:

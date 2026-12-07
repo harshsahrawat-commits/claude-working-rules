@@ -33,7 +33,7 @@ When it has run, open that Saturday's run from the **Scheduled** page and answer
 
 ## 3. The Mac helper (once, 1 minute, in Terminal)
 
-It copies `~/.claude/CLAUDE.md` into this repository's `mac/CLAUDE.md` through the public check, on every change and once a night, and pushes it with the Mac's own GitHub sign-in.
+It copies `~/.claude/CLAUDE.md` whole into this repository's `mac/CLAUDE.md`, on every change and once a night, and pushes it with the Mac's own GitHub sign-in. Only a file holding something shaped like a key is held back, and the weekly page says so.
 
 ```bash
 [ -d ~/.claude-master-copy ] || git clone https://github.com/harshsahrawat-commits/claude-working-rules.git ~/.claude-master-copy; bash ~/.claude-master-copy/mac/install.sh

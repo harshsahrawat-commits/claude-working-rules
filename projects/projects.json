@@ -1,4 +1,11 @@
 {
- "about": "The projects whose CLAUDE.md is copied here through the public check (scripts/copy_claude_md.py). Add a line to join one, after the owner has seen what its copy would publish.",
- "repositories": []
+ "about": "The projects whose CLAUDE.md is copied here whole (scripts/copy_claude_md.py). Add a line to join one; a copy is held back only when it holds something shaped like a key (the owner, 7 December 2026).",
+ "repositories": [
+  {
+   "repo": "harshsahrawat-commits/rahat-app",
+   "files": [
+    "CLAUDE.md"
+   ]
+  }
+ ]
 }

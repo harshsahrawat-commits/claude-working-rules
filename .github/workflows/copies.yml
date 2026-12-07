@@ -1,8 +1,9 @@
 # Keeps this public repository safe and its copies current (the owner, 7 December 2026):
 # 1. On every push, the public check's tests run and every file here is scanned, so nothing private stays
 #    unnoticed (scripts/public_check.py; a failure shows the file, line and reason, never the text).
-# 2. Once an hour, and whenever the weekly watch asks, each joined project's CLAUDE.md is copied into
-#    projects/<repository>/ through the public check (scripts/copy_claude_md.py, projects/projects.json).
+# 2. Once an hour, and whenever the weekly watch asks, each joined project's CLAUDE.md is copied whole into
+#    projects/<repository>/; the public check holds a copy back only when it holds something shaped like a
+#    key (scripts/copy_claude_md.py, projects/projects.json; the owner, 7 December 2026).
 # The rules robot's key only reads the projects; this workflow's own token saves the copies here.
 name: Check the master and copy each project's CLAUDE.md
 on:
@@ -32,7 +33,7 @@ jobs:
           private-key: ${{ secrets.RULES_APP_KEY }}
           owner: ${{ github.repository_owner }}
           permission-contents: read
-      - name: Copy each project's CLAUDE.md through the public check
+      - name: Copy each project's CLAUDE.md whole, unless it holds a key
         run: python3 scripts/copy_claude_md.py
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}

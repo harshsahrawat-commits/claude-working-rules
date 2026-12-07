@@ -6,7 +6,8 @@ Harsh's rules for how Claude works, in every project, and one place that shows h
 - `code-review.md`: the review standard for every repository.
 - `template-CLAUDE.md`: the starter CLAUDE.md for a new repository.
 - `project-setup.md`: the steps that bring a repository into this way of working (the skill `project-setup` follows them).
-- `projects/<repository>/CLAUDE.md`: a copy of each project's own CLAUDE.md, and `mac/CLAUDE.md`: a copy of the Mac's `~/.claude/CLAUDE.md`. Both pass the public check first (`scripts/public_check.py`), so nothing private is published.
+- `project-instructions-starter.md`: the instructions to paste into a new Claude Code project's settings.
+- `projects/<repository>/CLAUDE.md`: a copy of each project's own CLAUDE.md, and `mac/CLAUDE.md`: a copy of the Mac's `~/.claude/CLAUDE.md`, both whole. The public check (`scripts/public_check.py`) holds a copy back only when it holds something shaped like a key.
 - `watch/`: the weekly Anthropic watch, which compares what Anthropic publishes with these rules and suggests changes for Harsh to answer; `digests/` keeps each week's page.
 
 A robot (the GitHub App `claude-rules-sync-harsh`, run by `.github/workflows/sync.yml`) copies the first two, within minutes of each change, into `docs/working-rules.md` and `docs/code-review.md` of every repository that already holds `docs/working-rules.md`. Each copy arrives as a pull request that changes only those files, runs the repository's checks and merges itself. A repository joins through the skill `project-setup`, or by following `project-setup.md` where the skill is missing. The same robot's key reads each joined project's CLAUDE.md once an hour (`.github/workflows/copies.yml`).

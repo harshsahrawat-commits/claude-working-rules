@@ -146,6 +146,57 @@ class PrivateLinesAreLeftOut(unittest.TestCase):
         self.assertEqual(findings, [{"line": 1, "reason": "private word"}])
 
 
+class CopiesGoInWhole(unittest.TestCase):
+    """The owner, 7 December 2026, 20:38 UTC: a project's CLAUDE.md and the Mac's go into this public
+    repository as they are, with no line left out; only something shaped like a secret holds a copy back."""
+
+    PRIVATE = "\n".join([
+        "# Rules",
+        j("Logs are in /Us", "ers/somebody/Library/Logs."),
+        "The %s data stays on the Mac." % j("Next", "Gen"),
+        j("Ask M", "rs Ra", "o before changing the timetable."),
+        "last line",
+    ])
+
+    def test_a_copy_keeps_every_line_as_the_owner_wrote_it(self):
+        status, text, findings = pc.check_text(self.PRIVATE, PRINTS, whole=True)
+        self.assertEqual((status, text, findings), ("clean", self.PRIVATE, []))
+
+    def test_a_copy_that_holds_a_key_is_still_held_back(self):
+        key = j("export KEY=sk", "-ant-", "api03-", "Zx9QwErTy", "UiOpAsDfG", "hJkL12345", "67890")
+        status, text, findings = pc.check_text(self.PRIVATE + "\n" + key, PRINTS, whole=True)
+        self.assertEqual(status, "file-left-out")
+        self.assertIsNone(text)
+        self.assertEqual(findings, [{"line": 6, "reason": "secret (Anthropic key)"}])
+
+    def test_the_command_line_writes_a_whole_copy(self):
+        with tempfile.TemporaryDirectory() as d:
+            src, out = os.path.join(d, "a.md"), os.path.join(d, "o.md")
+            with open(src, "w") as f:
+                f.write(self.PRIVATE)
+            self.assertEqual(pc.main([src, "--name", "mac/CLAUDE.md", "--whole", "--out", out]), 0)
+            with open(out) as f:
+                self.assertEqual(f.read(), self.PRIVATE)
+
+    def test_only_the_copies_are_scanned_for_keys_alone(self):
+        for path in ("projects/rahat-app/CLAUDE.md", "mac/CLAUDE.md"):
+            self.assertTrue(pc.is_copy(path), path)
+        for path in ("working-rules.md", "project-instructions-starter.md", "projects/projects.json",
+                     "projects/rahat-app/check.json", "watch/RUN.md", "CLAUDE.md"):
+            self.assertFalse(pc.is_copy(path), path)
+
+    def test_the_scan_lets_a_copy_through_but_not_the_masters_own_text(self):
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        with tempfile.TemporaryDirectory(dir=os.path.join(root, "projects")) as d:
+            copy = os.path.join(d, "CLAUDE.md")
+            own = os.path.join(d, "notes.md")
+            for path in (copy, own):
+                with open(path, "w") as f:
+                    f.write(self.PRIVATE)
+            self.assertEqual(pc.main(["--scan", copy]), 0)
+            self.assertEqual(pc.main(["--scan", own]), 1)
+
+
 class TheRepositoryItselfPasses(unittest.TestCase):
     def test_every_text_file_in_the_master_passes(self):
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -158,7 +209,8 @@ class TheRepositoryItselfPasses(unittest.TestCase):
                 if name.endswith((".md", ".py", ".sh", ".yml", ".json", ".txt", ".plist")):
                     path = os.path.join(dirpath, name)
                     with open(path, encoding="utf-8") as f:
-                        status, _, findings = check(f.read())
+                        status, _, findings = pc.check_text(f.read(), PRINTS,
+                                                            whole=pc.is_copy(os.path.relpath(path, root)))
                     found += ["%s line %d: %s" % (os.path.relpath(path, root), x["line"], x["reason"]) for x in findings]
         self.assertEqual(found, [])
 

@@ -12,11 +12,13 @@ a copy here.
 A project joins by its line in projects/projects.json. For each one this script reads CLAUDE.md from the
 project's default branch (with the rules robot's key, GH_TOKEN), runs scripts/public_check.py on it, and
 writes:
-  projects/<name>/CLAUDE.md   the checked copy; a line the check left out is a marked comment
-  projects/<name>/check.json  what the check found: line numbers and reasons, never the text
-A file with anything secret-shaped is not copied at all: the last checked copy stays, and check.json says
-so. Printed output names repositories, line numbers and reasons only, because this repository's logs are
-public. Needs the gh command. DRY_RUN=1 reads and checks but writes nothing.
+  projects/<name>/CLAUDE.md   the copy, whole, every line as the project holds it
+  projects/<name>/check.json  what the check found
+The copy goes in whole (the owner, 7 December 2026, 20:38 UTC: no line is left out). Only a file with
+anything shaped like a secret or a key is held back: the last copy stays, check.json names the line and
+the kind of secret (never the text), and the weekly watch tells the owner. Printed output names
+repositories, line numbers and reasons only, because this repository's logs are public. Needs the gh
+command. DRY_RUN=1 reads and checks but writes nothing.
 """
 
 import base64
@@ -30,9 +32,9 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 import public_check  # noqa: E402
 
-HEADER = ("<!-- Copy of {file} from {repo} at commit {commit}, checked {date} by scripts/public_check.py.\n"
+HEADER = ("<!-- Copy of {file} from {repo} at commit {commit}, copied whole on {date}.\n"
           "     Never edit it here: change the project's own file, and this copy follows within the hour.\n"
-          "     A line the check left out is marked with its line number and the reason. -->\n\n")
+          "     scripts/public_check.py holds a copy back only when it holds something shaped like a key. -->\n\n")
 
 
 def gh(path):
@@ -50,12 +52,13 @@ def copy_one(repo, file, prints, dry):
     commits = gh("repos/%s/commits?path=%s&sha=%s&per_page=1" % (repo, file, default))
     commit = commits[0]["sha"][:7] if commits else "unknown"
     text = base64.b64decode(meta["content"]).decode("utf-8", errors="strict")
-    status, cleaned, findings = public_check.check_text(text, prints)
+    status, cleaned, findings = public_check.check_text(text, prints, whole=True)
     today = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d")
     report = {"repository": repo, "file": file, "source_commit": commit, "checked": today, "status": status,
               "left_out": findings}
     if status == "file-left-out":
-        report["note"] = "Not copied: the file holds something shaped like a secret. The last checked copy stays."
+        report["note"] = ("Not copied: the file holds something shaped like a secret or a key. The last copy "
+                          "stays. Remove the key from the project's own file (and replace it), and the next copy follows.")
     print("%s %s at %s: %s%s" % (repo, file, commit, status,
                                  "".join("\n  line %d: %s" % (x["line"], x["reason"]) for x in findings)))
     if dry:
