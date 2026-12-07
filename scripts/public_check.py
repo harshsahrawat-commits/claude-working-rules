@@ -24,7 +24,8 @@ PUBLIC_CHECK_PRIVATE_WORDS (one per line), which stay outside the repository.
 
 Usage:
   public_check.py SOURCE --name NAME [--whole] [--out FILE] [--report FILE.json] [--words FILE]
-  public_check.py --scan PATH...   (exit 1 on any finding; the copies are scanned for secrets alone)
+  public_check.py --scan PATH...   (exit 1 on any finding; the copies and the watch's records of Anthropic's
+                                    pages, watch/state/*.json and watch/notes/*.jsonl, are scanned for secrets alone)
 Exit codes: 0 written (lines may have been left out), 2 whole file left out, 1 error or --scan finding.
 Works on the Python that ships with macOS (3.9) and on GitHub's machines; standard library only.
 """
@@ -42,6 +43,10 @@ ROOT = os.path.dirname(HERE)
 FINGERPRINTS = os.path.join(HERE, "public-check-words.sha256")
 # The copies, which go in whole: only a secret holds one back.
 COPY_PATH = re.compile(r"^(?:projects/[^/]+|mac)/CLAUDE\.md$")
+# The weekly watch's records of Anthropic's public pages (addresses, titles, fingerprints and one-line notes):
+# nothing private can come into them, and the titles of Anthropic's own news name its people, so they too are
+# scanned for secrets alone (the first run, 7 December 2026).
+PUBLIC_DATA_PATH = re.compile(r"^watch/(?:state/[^/]+\.json|notes/[^/]+\.jsonl)$")
 
 # The owner's own name and handle are already public (the repository URL and README), so they may stay.
 OWNER_WORDS = {"Harsh", "harshsahrawat-commits"}
@@ -123,7 +128,9 @@ PRIVATE_PATH = re.compile(
 EMAIL = re.compile(r"\b[A-Za-z0-9._%+\-]+@([A-Za-z0-9\-]+(?:\.[A-Za-z0-9\-]+)*\.[A-Za-z]{2,})\b")
 SAFE_EMAIL_DOMAINS = re.compile(r"(?:^|\.)(?:example\.(?:com|org|net)|example|test|invalid|localhost)$", re.I)
 SAFE_EMAILS = {"noreply@anthropic.com"}
-PHONE = re.compile(r"(?:\+\d{1,3}[\s\-]?)?\(?\d{3,5}\)?[\s\-]\d{3,4}[\s\-]\d{3,4}\b|(?<![\d\-])[6-9]\d{9}(?![\d\-])")
+# A phone number stands on its own: digits glued to letters are part of a fingerprint or an id, not a number.
+PHONE = re.compile(r"(?<![\w\-])(?:\+\d{1,3}[\s\-]?)?\(?\d{3,5}\)?[\s\-]\d{3,4}[\s\-]\d{3,4}(?![\w\-])|"
+                   r"(?<![\w\-])[6-9]\d{9}(?![\w\-])")
 ID_NUMBER = re.compile(r"\b[A-Z]{5}\d{4}[A-Z]\b|\b\d{4}\s\d{4}\s\d{4}\b|\b\d{3}-\d{2}-\d{4}\b")
 PRIVATE_HOST = re.compile(
     r"\b(?:10\.\d{1,3}|192\.168|172\.(?:1[6-9]|2\d|3[01]))\.\d{1,3}\.\d{1,3}\b|"
@@ -232,6 +239,16 @@ def is_copy(path):
     return bool(COPY_PATH.match(path.replace(os.sep, "/")))
 
 
+def is_public_data(path):
+    """True for the watch's records of Anthropic's public pages (watch/state/*.json, watch/notes/*.jsonl)."""
+    return bool(PUBLIC_DATA_PATH.match(path.replace(os.sep, "/")))
+
+
+def whole_file(path):
+    """True for a file the scan checks for secrets alone: a copy, or the watch's records of public pages."""
+    return is_copy(path) or is_public_data(path)
+
+
 def check_text(text, prints, whole=False):
     """Returns (status, cleaned_text_or_None, findings). findings: list of {line, reason}.
     whole=True is for the copies: the text stays as it is unless it holds something shaped like a secret."""
@@ -287,7 +304,7 @@ def main(argv=None):
             rel = os.path.relpath(os.path.abspath(path), ROOT)
             try:
                 with open(path, encoding="utf-8") as f:
-                    status, _, findings = check_text(f.read(), prints, whole=is_copy(rel))
+                    status, _, findings = check_text(f.read(), prints, whole=whole_file(rel))
             except UnicodeDecodeError:
                 continue
             for fd in findings:
