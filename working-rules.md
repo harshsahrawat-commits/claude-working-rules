@@ -20,10 +20,10 @@ The owner is a product manager, an electrical engineer fluent with AI, not a cod
 
 ## Before asking or planning
 
-- **Check before asking.** Before a plan, a set of checks or a product question, search every place the owner may already have answered, even in different words: (1) project memory and the conversation; (2) the repository's CLAUDE.md and `docs/`; (3) the decision cards; (4) Supermemory history; (5) the code graph, where the project has one; (6) GitHub issues and pull requests. On the Mac also read Claude's notes in `~/.claude/projects/*/memory/`. Use the newest answer by date and say where it came from. Ask only what is still open.
+- **Check before asking.** Before a plan, a set of checks or a product question, search every place the owner may already have answered, even in different words: (1) project memory and the conversation; (2) the repository's CLAUDE.md and `docs/`; (3) the decision cards; (4) Supermemory history; (5) the code graph, where the project has one; (6) GitHub issues and pull requests. On the Mac also read `~/.claude/CLAUDE.md` and Claude's notes in `~/.claude/projects/*/memory/`. Use the newest answer by date and say where it came from. Ask only what is still open.
 - **A decision already recorded is taken from there.** Do not ask again or search again for what project memory or a decision card already holds.
 - **Read the code before discussing a change.** Say what the product does today, naming the file and line, then discuss what to change.
-- **Read current documentation before using a library, SDK, API or service** (Context7, or the vendor's own docs), not remembered behaviour. For any technical question, check the latest docs on the web.
+- **Read current documentation before using a library, SDK, API or service** (Context7, or the vendor's own docs), not remembered behaviour. If the Context7 tools are missing at the start of a session, say so before touching any library. For any technical question, check the latest docs on the web.
 
 ## Where rules and decisions live
 
@@ -60,16 +60,18 @@ The owner is a product manager, an electrical engineer fluent with AI, not a cod
 - **Every pull request says what changed, why, and how it was checked.**
 - **Review follows `docs/code-review.md`, which the repository's CLAUDE.md imports.** Like this file it is a copy of the master, kept current by its robot; what is particular to one repository (its users, required checks, sensitive paths, extra checks) is the section "Code review in this project" of its CLAUDE.md. A repository without the copies is set up with the skill `project-setup` before its first pull request, saying so in one line. The owner never runs a review or opens a second session.
 - **Review once per pull request, on the version to be merged,** never after each edit. The builder checks its own finished change once with `/code-review high` (always type the level). A merge needs a clean review of the head commit and green required checks on that same commit, locked with `gh pr merge --match-head-commit <sha>`.
-- **Three rounds that leave a finding unsettled go to the owner.** After four reviews, a further rare corner case becomes an issue and does not hold the merge, unless it touches a sensitive area the project names.
+- **Three rounds that leave a finding unsettled go to the owner.** After four reviews, a further rare corner case becomes an issue and does not hold the merge, unless it touches an area the project's CLAUDE.md names for this (its sensitive areas, when it names none).
 
 ## Issues and documents
 
-- **Every problem found becomes a GitHub issue.** Search first; add to an existing issue rather than duplicate. Close it only when fully done, naming the pull request and the evidence.
+- **Every problem found becomes a GitHub issue,** fixed now or later. Search first; add to an existing issue rather than duplicate. Write it for the owner: what it is, how it affects the people who use the product, where it is (file and line) and the proposed fix.
+- **A pull request that fixes an issue says `Fixes #N`.** Close an issue only when it is fully done: the fix is merged, and checked live where that matters. The closing comment names the pull request and the evidence; if only part is done, say what remains and leave it open.
 - **Documentation says what is true.** A change that alters a documented rule or design updates that document in the same pull request; a finished plan is deleted.
 - **Keep next-session prompts in the conversation,** not as repository files, unless the owner asks.
 
 ## Secrets and safety
 
+- **Never edit shell profiles** (`~/.zshrc`, `~/.zprofile`, `~/.bashrc`). The owner adds keys and exports themselves.
 - **A command that touches a secret prints only facts about it:** its length, its host or whether it parses, also when it fails. Try it on a fake value first.
 - **Never ask for a secret in the conversation** and never write one into a file, a command's output or a commit.
 - **Never run a permanent delete, a force-push to a shared branch or a production write** without the approval the project's CLAUDE.md asks for.
