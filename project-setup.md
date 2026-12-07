@@ -1,0 +1,34 @@
+# Set up a project the owner's way
+
+Bring one repository in line with the owner's way of working. Each step checks first and changes only what is missing, so running it twice is safe. Do it without asking: it is the owner's standing wish. Ask the owner only what the repository cannot answer, one question at a time, in plain words, with a recommendation; take answers already in project memory or the project's instructions. Not a code repository, or no repository at all: do nothing. At the end, say in a few lines what was already in place and what you set up.
+
+This file is the master copy of these steps. The owner's skill `project-setup` follows it; where that skill is not available (a new Mac session before the account's skills arrive, for example), follow this file directly. The master repository is `harshsahrawat-commits/claude-working-rules` (public). Read its files at `https://raw.githubusercontent.com/harshsahrawat-commits/claude-working-rules/main/<file>`.
+
+## 1. The shared copies
+
+- If `docs/working-rules.md` or `docs/code-review.md` is missing, or `docs/code-review.md` is an older one-file version with its own "## This project" section, write both copies exactly as the master's `scripts/sync.sh` builds them (its `build` function: header, copy notice, the master file; in `code-review.md`, `main` becomes the repository's default branch). From then on the master's robot keeps both current.
+- Never edit an existing copy: a rule change goes to the master.
+- If the robot (GitHub App `claude-rules-sync-harsh`) is not installed on this repository, tell the owner in one line: GitHub > Settings > Applications > claude-rules-sync-harsh > Configure > add the repository. If the repository requires checks before merging, auto-merge must be on (Settings > General > Allow auto-merge), the checks of a pull request from the branch `shared-rules-copy` should run on GitHub's machines, and a required check fails such a pull request when it is not by `claude-rules-sync-harsh[bot]` or changes any file but the two copies (Rahat's `.github/workflows/ci.yml` step "Hold the rules robot's branch to the two shared copies" is the model). Add those in the same pull request where the repository has CI; say so in it.
+
+## 2. The project's CLAUDE.md
+
+- If there is none but there is an `AGENTS.md`, put the lines below in `AGENTS.md` instead: a new `CLAUDE.md` would stop Claude Code reading `AGENTS.md`. If there is neither, create `CLAUDE.md` from the master's `template-CLAUDE.md`.
+- The file starts, after its title, with `@docs/working-rules.md` and `@docs/code-review.md`. Remove any other `@docs/code-review.md` line and any old block between `portable-workflow-rules-start` and `portable-workflow-rules-end`: the shared copies now hold those rules.
+- Keep the project's own content. Remove lines that only repeat a shared rule; where the project's line is stricter than the shared rule, keep it and tell the owner what differed. Never loosen a merge rule or an approval the repository already has.
+- **Code review in this project.** Fill this section (the template's last) from the repository itself, never from guesses: who uses the product, the default branch, the checks that must pass before a merge (CI workflows and branch rules), the real sensitive paths (signing in and sessions, who can see what, payments, personal data, the database and its migrations, CI workflow files), how planted faults are tested, and the extra checks. Move every line of an older "This project" section and of any review checklist (`REVIEW.md`, review rules in `CLAUDE.md` or `AGENTS.md`) here, in its own words, then delete the old checklist and repoint its mentions. Write "none yet" where the repository has nothing of that kind.
+
+## 3. The reviewer
+
+In a Claude Code project with no reviewer thread yet, ask the coordinator to start one named "Review pull requests before merging" that follows `docs/code-review.md`, "The reviewer's steps". If the project already has a long-running reviewer thread, tell it (or ask the coordinator to tell it) that its instructions are the shared `docs/code-review.md` plus "Code review in this project", and that it hands over to a fresh thread after about fifteen reviews or one day.
+
+## 4. Decision cards
+
+If the decision-cards plugin is installed and the project has no decision-cards settings, run `/decision-cards:setup`. If the plugin is missing, tell the owner in one line where to add it (Project settings > Plugins in a Claude project, or Plugins > Add on the Mac).
+
+## 5. Supermemory
+
+Run `/supermemory:status`. If the repository has no `.claude/.supermemory-claude/config.json`, add one that pins the container tag the plugin reports (`repoContainerTag`), so every session of the project saves to the same place.
+
+## 6. Finish
+
+Land the repository changes in one pull request, reviewed under the standard it adds (this first copy is reviewed like any change; only the robot's later updates skip review). In a repository whose default branch takes direct pushes and has no history of pull requests, commit them to the default branch with the message "Set up the owner's way of working" instead. Then report in a few lines: shared copies, robot access, CLAUDE.md, reviewer, decision cards, Supermemory.
