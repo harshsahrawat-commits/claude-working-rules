@@ -109,3 +109,5 @@ These hold when Claude runs as a project: a coordinator in the project chat and 
 - **Remote Control has the owner's standing go-ahead.** Open a session when Mac work needs one; never ask whether the owner is at the Mac.
 - **The first line handed to a Mac session names the project and the thread,** for example "Rahat, project Main 2, Thread 5: Plan and build the home pages", so its captured history links to the thread.
 - **Before each Mac step, say what it is and roughly how long it takes;** check free memory first; close the session after the step. If nothing comes back within ten minutes, check again, send once more, and report. Relay every permission prompt.
+
+<!-- Sync test A (7 Dec 2026): removed by a later commit. -->
