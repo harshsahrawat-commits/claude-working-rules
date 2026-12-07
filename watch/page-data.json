@@ -1,5 +1,5 @@
 {
- "updated": "7 December 2026, before the first run",
+ "updated": "7 December 2026 (first run, partial)",
  "next_run": "Saturday 12 December 2026, 7:25 AM IST",
  "sources": [
   {
@@ -154,5 +154,89 @@
    "note": "titles only"
   }
  ],
- "weeks": []
+ "weeks": [
+  {
+   "date": "2026-12-07",
+   "read": {
+    "direct": 3417,
+    "firecrawl": 0,
+    "not_read": 1
+   },
+   "groups": [],
+   "retirements": [],
+   "items": [
+    {
+     "n": 1,
+     "title": "Auto mode now asks instead of refusing",
+     "anthropic": "Refusing when the safety check cannot run is replaced by asking you to approve.",
+     "link": "https://code.claude.com/docs/en/changelog",
+     "page_date": "2026-12-04",
+     "today": "mac/CLAUDE.md line 16: write the Terminal line when auto mode refuses.",
+     "change": "Reword on the Mac: refuses or asks about a step you cannot approve.",
+     "why": "Stops waiting on a prompt nobody sees.",
+     "recommend": "yes",
+     "answer": ""
+    },
+    {
+     "n": 2,
+     "title": "Unused plugins cost context every turn",
+     "anthropic": "Every enabled plugin loads its skill names and descriptions each turn.",
+     "link": "https://code.claude.com/docs/en/plugins",
+     "page_date": "no date shown",
+     "today": "working-rules.md line 44: keep context lean; nothing on plugins.",
+     "change": "Switch off unused plugins; optional line 44 addition.",
+     "why": "Lower cost, sharper focus.",
+     "recommend": "yes",
+     "answer": ""
+    },
+    {
+     "n": 3,
+     "title": "Compact Instructions section in CLAUDE.md",
+     "anthropic": "A Compact Instructions section guides what survives compaction.",
+     "link": "https://code.claude.com/docs/en/how-claude-code-works",
+     "page_date": "no date shown",
+     "today": "nothing yet",
+     "change": "Add a 3-line section to project-instructions-starter.md.",
+     "why": "Long sessions lose less.",
+     "recommend": "later",
+     "answer": ""
+    },
+    {
+     "n": 4,
+     "title": "Deny rules that match parameters",
+     "anthropic": "Deny rules can match Tool(param:value), e.g. Agent(model:opus).",
+     "link": "https://code.claude.com/docs/en/whats-new",
+     "page_date": "2026-06-19",
+     "today": "working-rules.md line 41 sets models by rule only.",
+     "change": "A Mac deny rule on wrong-model helpers.",
+     "why": "Cloud threads ignore repository settings, so it works on the Mac only.",
+     "recommend": "no",
+     "answer": ""
+    }
+   ],
+   "repeated": [],
+   "not_read": [
+    {
+     "url": "https://support.claude.com/en/articles/14479288-claude-cowork-architecture-overview",
+     "why": "redirected to Trust Center"
+    },
+    {
+     "url": "(about 3,080 pages)",
+     "why": "downloaded but not yet studied: parts 2-4 of the first run"
+    }
+   ],
+   "checks": [
+    {
+     "check": "Pages read today",
+     "result": "ok",
+     "note": "3,417 by plain download"
+    },
+    {
+     "check": "Copies freshness",
+     "result": "not checked",
+     "note": "first run, partial"
+    }
+   ]
+  }
+ ]
 }
