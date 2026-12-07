@@ -25,6 +25,7 @@ The owner is a product manager, an electrical engineer fluent with AI, not a cod
 - **A decision already recorded is taken from there.** Do not ask again or search again for what project memory or a decision card already holds.
 - **Read the code before discussing a change.** Say what the product does today, naming the file and line, then discuss what to change.
 - **Read current documentation before using a library, SDK, API or service** (Context7, or the vendor's own docs), not remembered behaviour. If the Context7 tools are missing at the start of a session, say so before touching any library. For any technical question, check the latest docs on the web.
+- **Use the official Resend connector and Resend skills for all Resend work** (email sending, domains, webhooks, inboxes), and ask the owner only for what they cannot do. The reason: the connector can do the work itself, and the skills carry Resend's current steps and pitfalls (the owner, 30 November 2026; every project from 7 December 2026).
 
 ## Where rules and decisions live
 
