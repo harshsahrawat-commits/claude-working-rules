@@ -8,7 +8,10 @@ on:
     branches: [main]
     paths: [working-rules.md, code-review.md, scripts/sync.sh, .github/workflows/sync.yml]
   schedule:
-    - cron: "17 * * * *" # hourly: bring a waiting pull request up to date, retry a failed one
+    # Every 15 minutes, off the busy top of the hour: GitHub delays or drops scheduled runs under load,
+    # so a frequent catch-up stays dependable. It brings a waiting pull request up to date, closes a stale
+    # one and retries a failed one; a run with nothing to do takes seconds.
+    - cron: "7,22,37,52 * * * *"
   workflow_dispatch:
 concurrency:
   group: sync

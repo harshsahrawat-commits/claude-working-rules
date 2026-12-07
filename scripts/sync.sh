@@ -6,7 +6,8 @@
 #                                                stay in its CLAUDE.md, "Code review in this project")
 # The pull request changes only these files and merges itself once the project's required checks pass
 # (the owner, 7 December 2026: no review, checks on GitHub's machines). A newer master replaces a pending
-# copy on the same branch, so a project never has more than one. A repository joins by holding
+# copy on the same branch, so a project never has more than one, and a pending copy is closed once the
+# default branch already holds the master (the master moved back). A repository joins by holding
 # docs/working-rules.md once (the project-setup skill adds it).
 # DRY_RUN=1 only reports; REPOS="owner/name ..." limits the run to those repositories.
 set -uo pipefail
@@ -47,7 +48,17 @@ for r in $repos; do
   if ! gh api "repos/$r/contents/docs/working-rules.md?ref=$def" >/dev/null 2>&1; then echo "skip  $r (not joined: no docs/working-rules.md)"; continue; fi
   build "$def"
   pr=$(gh api "repos/$r/pulls?head=${r%%/*}:$BR&state=open" --jq '.[0].number // empty')
-  if all_same_at "$r" "$def"; then echo "same  $r"; continue; fi
+  if all_same_at "$r" "$def"; then
+    # Already current. A copy still waiting holds an older master (the master moved on, or back),
+    # so close it and delete its branch before it can merge stale rules.
+    if [ -n "$pr" ]; then
+      if [ "${DRY_RUN:-}" = 1 ]; then echo "would close $r#$pr (already current)"; continue; fi
+      gh api -X PATCH "repos/$r/pulls/$pr" -f state=closed >/dev/null || { echo "FAIL  $r#$pr (close)"; fail=1; continue; }
+      gh api -X DELETE "repos/$r/git/refs/heads/$BR" >/dev/null 2>&1
+      echo "close $r#$pr (already current)"
+    else echo "same  $r"; fi
+    continue
+  fi
   if [ -n "$pr" ] && all_same_at "$r" "$BR"; then
     # This copy is already waiting: only bring the branch up to date with the default branch.
     [ "${DRY_RUN:-}" = 1 ] || gh api -X PUT "repos/$r/pulls/$pr/update-branch" >/dev/null 2>&1
