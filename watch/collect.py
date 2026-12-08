@@ -52,8 +52,8 @@ NOTES = os.path.join(HERE, "notes")
 FIRST_PASS = os.path.join(HERE, "state", "first-pass.json")
 CHUNK_LIMIT = 1200
 BATCH_PAGES = 25
-BATCH_CHARS = 400000  # about 100,000 tokens for one helper; a longer page goes alone
-PART_CHARS = 150000  # a long changelog (Claude Code's is over 1.5 million characters) is read in parts
+BATCH_CHARS = 120000  # keeps a Haiku helper's prompt under 100,000 tokens, past which Haiku 5.5 costs 5x
+PART_CHARS = 100000  # a long changelog (Claude Code's is over 1.5 million characters) is read in parts
 NO_PAGE_KINDS = ("titles", "tags")
 NEW_WHY, CHANGED_WHY, NEW_SECTIONS_WHY, FIRST_PASS_WHY = (
     "new this week", "changed since it was studied", "new sections", "first pass")

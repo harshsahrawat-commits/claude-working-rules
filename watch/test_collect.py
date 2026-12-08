@@ -167,9 +167,16 @@ class Batches(unittest.TestCase):
 
     def test_a_long_changelog_is_split_into_parts_a_helper_can_read(self):
         sections = [("k%d" % i, "v%d" % i, "x" * 40000) for i in range(10)]
-        parts = c.split_parts(sections)
+        parts = c.split_parts(sections, 150000)
         self.assertEqual([len(p) for p in parts], [3, 3, 3, 1])
         self.assertEqual([s for p in parts for s in p], sections)
+
+    def test_a_helpers_batch_stays_under_haikus_higher_price_for_prompts_over_100000_tokens(self):
+        # Haiku 5.5 costs five times more per request once its prompt passes 100,000 tokens (Anthropic's
+        # pricing docs, read 8 December 2026). Chunk 1's helpers started at about 57,000 tokens before any
+        # page, and a page runs about 4 characters a token, so a batch leaves room for the helper's answers.
+        self.assertLess(57000 + c.BATCH_CHARS / 4, 90000)
+        self.assertLessEqual(c.PART_CHARS, c.BATCH_CHARS)
 
     def test_an_unread_part_of_a_changelog_comes_back_in_the_next_run(self):
         url = "https://code.claude.com/docs/en/changelog.md"
