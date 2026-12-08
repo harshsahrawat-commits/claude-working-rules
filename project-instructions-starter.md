@@ -37,7 +37,7 @@ Approved by the owner, 7 December 2026. Made from the instructions of the Rahat 
 
 ## Models
 
-- **The coordinator picks each thread's model and effort,** latest generation only (Opus 5.5, Sonnet 5.5, Haiku 5.5, Fable 5.2), following Anthropic's guide "Which Claude model should you build with?" (claude.dev, 9 November 2026). Building on Opus 5.5 at medium, high for hard work; a well-scoped fix or spec-driven change on Sonnet 5.5 at medium; routine review on Sonnet 5.5 at medium and a sensitive change on Opus 5.5 at high; record-keeping and searching helpers on Haiku 5.5 or Sonnet 5.5; a major migration, large refactor or architecture plan on Fable 5.2. Raise effort one level before changing model, never past high. A change of model means a fresh thread with a hand-over.
+- **The coordinator picks each thread's model and effort,** latest generation only (Opus 5.5, Sonnet 5.5, Haiku 5.5, Fable 5.2), following Anthropic's guide "Which Claude model should you build with?" (claude.dev, 9 November 2026). Building on Opus 5.5 at medium, high for hard work; a well-scoped fix or spec-driven change on Sonnet 5.5 at medium; routine review on Sonnet 5.5 at medium and a sensitive change on Opus 5.5 at high; record-keeping and searching helpers on Haiku 5.5 or Sonnet 5.5; a major migration, large refactor or architecture plan on Fable 5.2. Raise effort one level before changing model, never past high. A change of model or effort means a fresh thread with a hand-over.
 - **A paid test that could spend more than US$10 in one go needs my yes;** smaller ones go ahead with the expected cost said first and a report of what was spent after.
 
 ## Review and merging

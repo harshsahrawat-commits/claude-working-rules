@@ -1,5 +1,5 @@
 {
- "updated": "8 December 2026 (first pass done, one list)",
+ "updated": "8 December 2026 (answers recorded)",
  "next_run": "Saturday 12 December 2026, 7:25 AM IST",
  "sources": [
   {
@@ -176,7 +176,7 @@
      "change": "Reword on the Mac: refuses or asks about a step you cannot approve.",
      "why": "Stops waiting on a prompt nobody sees.",
      "recommend": "yes",
-     "answer": ""
+     "answer": "yes"
     },
     {
      "n": 2,
@@ -188,7 +188,7 @@
      "change": "Switch off unused plugins; optional line 44 addition.",
      "why": "Lower cost, sharper focus.",
      "recommend": "yes",
-     "answer": ""
+     "answer": "yes"
     },
     {
      "n": 3,
@@ -200,7 +200,7 @@
      "change": "Add a 3-line section to project-instructions-starter.md.",
      "why": "Long sessions lose less.",
      "recommend": "later",
-     "answer": ""
+     "answer": "later"
     },
     {
      "n": 4,
@@ -212,7 +212,7 @@
      "change": "A Mac deny rule on wrong-model helpers.",
      "why": "Cloud threads ignore repository settings, so it works on the Mac only.",
      "recommend": "no",
-     "answer": ""
+     "answer": "no"
     },
     {
      "n": 5,
@@ -224,7 +224,7 @@
      "change": "In working-rules.md line 41, after \"Subagents that search, read logs or summarise on Haiku 5.5 or Sonnet 5.5.\", add: \"A Haiku 5.5 helper's job stays small enough that its prompt never passes 100,000 tokens; a bigger job is split or goes to Sonnet 5.5.\" The watch's own batches were already made smaller on 8 December (its second chunk cost about a third as much per page); the rule sentence waits for your answer.",
      "why": "Saves money on every helper-heavy job, the weekly watch included. The usage figures above add up all turns, so the exact prompt size of each helper is not known; the line keeps it safe either way.",
      "recommend": "yes",
-     "answer": ""
+     "answer": "yes"
     },
     {
      "n": 6,
@@ -236,7 +236,7 @@
      "change": "Add to working-rules.md, section \"Threads\": \"**A thread commits and pushes its work in progress at every clean point of a long task,** on its own branch; a cloud thread's sandbox can restart from a fresh clone and lose anything not pushed.\"",
      "why": "Protects hours of a thread's work from one sandbox failure, at no cost.",
      "recommend": "yes",
-     "answer": ""
+     "answer": "yes"
     },
     {
      "n": 7,
@@ -248,7 +248,7 @@
      "change": "Add one sentence to the end of working-rules.md line 37: \"When a new model generation arrives, re-read these files once and delete any line that only worked around the older model.\"",
      "why": "Keeps the files short as models improve; every line is read at every session start.",
      "recommend": "yes",
-     "answer": ""
+     "answer": "yes"
     },
     {
      "n": 8,
@@ -260,7 +260,7 @@
      "change": "Add a line to \"Checks before code\": \"**A test that sometimes fails is never skipped, slowed with a pause or rerun until it passes.** Find the cause, or take it to the owner as a question.\" (Anthropic deletes the test when no cause is found; here the owner decides, as in the line above.)",
      "why": "A rerun-until-green habit hides a real bug in a check the owner relies on, since the owner reads only passed or failed.",
      "recommend": "yes",
-     "answer": ""
+     "answer": "yes"
     },
     {
      "n": 9,
@@ -272,7 +272,7 @@
      "change": "Add to the end of line 37: \"A hook that must block exits with code 2 and is set to block when it fails; it cannot see edits made through shell commands, so the CI check stays the backstop.\"",
      "why": "Stops a rule that looks enforced but silently is not; costs one sentence.",
      "recommend": "yes",
-     "answer": ""
+     "answer": "yes"
     },
     {
      "n": 10,
@@ -284,7 +284,7 @@
      "change": "Add to line 85: \"Each project also denies these commands, and reading .env files, in `.claude/settings.json`, because auto mode would let them through.\" Add the same deny list to project-setup.md.",
      "why": "A force-push or a secret read is blocked every time instead of depending on Claude's judgment; Rahat already works this way.",
      "recommend": "yes",
-     "answer": ""
+     "answer": "yes"
     },
     {
      "n": 11,
@@ -296,7 +296,7 @@
      "change": "Add to line 42: \"Name the model each time a helper starts; an unnamed one runs on the main model.\"",
      "why": "Without it, cheap helper jobs silently cost Opus prices.",
      "recommend": "yes",
-     "answer": ""
+     "answer": "yes"
     },
     {
      "n": 12,
@@ -308,7 +308,7 @@
      "change": "Change line 44 to \"Never switch model or effort inside a running session.\"",
      "why": "Keeps cached context cheap; the one-word change matches how we already treat the model.",
      "recommend": "yes",
-     "answer": ""
+     "answer": "yes"
     },
     {
      "n": 13,
@@ -320,7 +320,7 @@
      "change": "No change suggested. If you want xhigh for long migrations only, line 43 would read \"above high only for a long migration, set at the start\".",
      "why": "xhigh costs more usage; Anthropic's own Opus 5.5 guidance (Academy) starts at medium and moves to high when medium stalls, which matches our line 42.",
      "recommend": "no",
-     "answer": ""
+     "answer": "no"
     },
     {
      "n": 14,
@@ -332,7 +332,7 @@
      "change": "Test it once in one thread (a hook that writes a marker file). If repo hooks do run, change the clause to \"run a repository's hooks but not plugins you installed yourself\".",
      "why": "Our line may be too pessimistic, and a working hook is a faster check than waiting for CI; but I cannot confirm it from here.",
      "recommend": "later",
-     "answer": ""
+     "answer": "later"
     },
     {
      "n": 15,
@@ -344,7 +344,7 @@
      "change": "Add to line 38: \"A step-by-step procedure of about 30 lines goes in a skill, which loads only when used.\"",
      "why": "Keeps every session's starting context small, as line 38 already wants.",
      "recommend": "yes",
-     "answer": ""
+     "answer": "yes"
     }
    ],
    "repeated": [],
@@ -401,7 +401,7 @@
      "note": "The 7 December run's 4 items, chunk 1's 4 and chunk 2's 7, renumbered 1 to 15; digests/2026-12-08-first-pass.md maps the numbers."
     }
    ],
-   "answer_note": "Answer to Claude in the chat where you asked for this review, like 1 yes, 2 no, 3 later."
+   "answer_note": "Answered on 8 December 2026: you went with every recommendation. Each yes is now in the rules (1 is a line for you to paste on the Mac); 4 and 13 stay out unless Anthropic changes those pages; 3 and 14 come back on 9 January 2027."
   }
  ]
 }

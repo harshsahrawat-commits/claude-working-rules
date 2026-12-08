@@ -17,20 +17,35 @@ This file is the master copy of these steps. The owner's skill `project-setup` f
 - Keep the project's own content. Remove lines that only repeat a shared rule; where the project's line is stricter than the shared rule, keep it and tell the owner what differed. Never loosen a merge rule or an approval the repository already has.
 - **Code review in this project.** Fill this section (the template's last) from the repository itself, never from guesses: who uses the product, the default branch, the checks that must pass before a merge (CI workflows and branch rules), the real sensitive paths (signing in and sessions, who can see what, payments, personal data, the database and its migrations, CI workflow files), how planted faults are tested, and the extra checks. Move every line of an older "This project" section and of any review checklist (`REVIEW.md`, review rules in `CLAUDE.md` or `AGENTS.md`) here, in its own words, then delete the old checklist and repoint its mentions. Write "none yet" where the repository has nothing of that kind.
 
-## 3. The reviewer
+## 3. Deny rules
+
+`working-rules.md` ("Secrets and safety") has every project deny force-pushes, reading `.env` files and its own commands that erase data or write to production, because auto mode would let them through. If `.claude/settings.json` lacks any of these, add it to `permissions.deny`, keeping every rule already there:
+
+```json
+"Bash(git push *--force*)",
+"Bash(git push -f*)",
+"Bash(git push * -f*)",
+"Read(.env)",
+"Read(.env.*)",
+"Read(!.env.example)"
+```
+
+Add also the repository's own commands that erase data or write to production (its database tool's reset, push or delete against the hosted project), found from its docs; Rahat's `.claude/settings.json` is the model. Threads of a Claude Code project do not load these rules, so they guard the Mac and Terminal sessions; a rule threads must keep also needs a CI check.
+
+## 4. The reviewer
 
 In a Claude Code project with no reviewer thread yet, ask the coordinator to start one named "Review pull requests before merging" that follows `docs/code-review.md`, "The reviewer's steps". If the project already has a long-running reviewer thread, tell it (or ask the coordinator to tell it) that its instructions are the shared `docs/code-review.md` plus "Code review in this project", and that it hands over to a fresh thread after about fifteen reviews or one day.
 
-## 4. Decision cards
+## 5. Decision cards
 
 If the decision-cards plugin is installed and the project has no decision-cards settings, run `/decision-cards:setup`. If the plugin is missing, tell the owner in one line where to add it (Project settings > Plugins in a Claude project, or Plugins > Add on the Mac).
 
 There is no test space and no trial: cards go straight into the project's decisions space as drafts, and each becomes final when the owner taps Good to go on its cards page (the owner, 7 and 8 December 2026). A Claude Code project keeps its settings in its project files and saves cards in the hourly sweep. A repository also worked on in sessions outside a project gets `.claude/decision-cards.json` with `mode` standalone, so those sessions save their own drafts near their end; the setup says how.
 
-## 5. Supermemory
+## 6. Supermemory
 
 Run `/supermemory:status`. If the repository has no `.claude/.supermemory-claude/config.json`, add one that pins the container tag the plugin reports (`repoContainerTag`), so every session of the project saves to the same place.
 
-## 6. Finish
+## 7. Finish
 
-Land the repository changes in one pull request, reviewed under the standard it adds (this first copy is reviewed like any change; only the robot's later updates skip review). In a repository whose default branch takes direct pushes and has no history of pull requests, commit them to the default branch with the message "Set up the owner's way of working" instead. Then report in a few lines: shared copies, robot access, CLAUDE.md, reviewer, decision cards, Supermemory.
+Land the repository changes in one pull request, reviewed under the standard it adds (this first copy is reviewed like any change; only the robot's later updates skip review). In a repository whose default branch takes direct pushes and has no history of pull requests, commit them to the default branch with the message "Set up the owner's way of working" instead. Then report in a few lines: shared copies, robot access, CLAUDE.md, deny rules, reviewer, decision cards, Supermemory.
