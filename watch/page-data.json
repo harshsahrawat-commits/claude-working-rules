@@ -1,5 +1,5 @@
 {
- "updated": "7 December 2026 (first run, partial)",
+ "updated": "8 December 2026 (first pass, chunk 1)",
  "next_run": "Saturday 12 December 2026, 7:25 AM IST",
  "sources": [
   {
@@ -155,6 +155,120 @@
   }
  ],
  "weeks": [
+  {
+   "date": "2026-12-08",
+   "first_pass": "First pass: 1,184 of 2,789 pages studied, 1,605 left; the next chunk waits for your go.",
+   "read": {
+    "direct": 3417,
+    "firecrawl": 1,
+    "not_read": 1
+   },
+   "groups": [],
+   "retirements": [],
+   "items": [
+    {
+     "n": 1,
+     "title": "Haiku 5.5 costs five times more once a helper's prompt passes 100,000 tokens",
+     "anthropic": "Past 100,000 tokens every token of the request costs 5 times as much, output included, and cache reads and writes count toward the 100,000.",
+     "link": "https://platform.claude.com/docs/en/about-claude/models/optimizing-for-cost-and-intelligence",
+     "page_date": "no date shown",
+     "today": "working-rules.md line 41 sends searching and summarising helpers to Haiku 5.5 or Sonnet 5.5; nothing says how big a helper's job may be. watch/RUN.md line 13 puts this watch's page-reading helpers on Haiku 5.5, and several of this run's helpers reported 200,000 or more tokens used.",
+     "change": "In working-rules.md line 41, after \"Subagents that search, read logs or summarise on Haiku 5.5 or Sonnet 5.5.\", add: \"A Haiku 5.5 helper's job stays small enough that its prompt never passes 100,000 tokens; a bigger job is split or goes to Sonnet 5.5.\" And in watch/RUN.md step 5 cut a batch to the pages that fit that size.",
+     "why": "Saves money on every helper-heavy job, the weekly watch included. The usage figures above add up all turns, so the exact prompt size of each helper is not known; the line keeps it safe either way.",
+     "recommend": "yes",
+     "answer": ""
+    },
+    {
+     "n": 2,
+     "title": "A cloud thread that cannot resume restarts from a fresh copy and loses work not yet pushed",
+     "anthropic": "If the sandbox cannot be resumed, the thread continues from a fresh clone, so uncommitted changes can be lost; on long tasks ask Claude to commit and push work in progress.",
+     "link": "https://code.claude.com/docs/en/claude-projects",
+     "page_date": "no date shown",
+     "today": "working-rules.md, section \"Threads\" (line 98 \"A thread writes lasting facts and decisions to project memory...\"): nothing about committing or pushing unfinished work.",
+     "change": "Add to working-rules.md, section \"Threads\": \"**A thread commits and pushes its work in progress at every clean point of a long task,** on its own branch; a cloud thread's sandbox can restart from a fresh clone and lose anything not pushed.\"",
+     "why": "Protects hours of a thread's work from one sandbox failure, at no cost.",
+     "recommend": "yes",
+     "answer": ""
+    },
+    {
+     "n": 3,
+     "title": "Re-read the rules after each new model generation and drop what only worked around the old model",
+     "anthropic": "Revisit CLAUDE.md rules after major model releases: a workaround for an older model's limit can become overhead.",
+     "link": "https://code.claude.com/docs/en/large-codebases",
+     "page_date": "no date shown",
+     "today": "working-rules.md line 37 (\"delete a line nobody can justify\") deletes lines one at a time; no line says when to look again. The rules already name Opus 5.5, Sonnet 5.5, Haiku 5.5 and Fable 5.2 and contain no think-harder or verify-twice lines, so nothing needs deleting today.",
+     "change": "Add one sentence to the end of working-rules.md line 37: \"When a new model generation arrives, re-read these files once and delete any line that only worked around the older model.\"",
+     "why": "Keeps the files short as models improve; every line is read at every session start.",
+     "recommend": "yes",
+     "answer": ""
+    },
+    {
+     "n": 4,
+     "title": "A flaky test is never skipped, slowed down or rerun until it passes",
+     "anthropic": "Anthropic's team rule: Claude must not skip, add sleeps to or retry flaky tests, and if the root cause is not found the test is removed and the reason written down.",
+     "link": "https://claude.dev/blog/how-the-claude-code-team-thinks-about-verification",
+     "page_date": "2026-11-16",
+     "today": "working-rules.md, section \"Checks before code\": \"Never change an expected answer to make a test pass.\" Nothing about a test that sometimes fails.",
+     "change": "Add a line to \"Checks before code\": \"**A test that sometimes fails is never skipped, slowed with a pause or rerun until it passes.** Find the cause, or take it to the owner as a question.\" (Anthropic deletes the test when no cause is found; here the owner decides, as in the line above.)",
+     "why": "A rerun-until-green habit hides a real bug in a check the owner relies on, since the owner reads only passed or failed.",
+     "recommend": "yes",
+     "answer": ""
+    }
+   ],
+   "repeated": [],
+   "not_read": [
+    {
+     "url": "https://support.claude.com/en/articles/14479288-claude-cowork-architecture-overview",
+     "why": "The plain download and Firecrawl both land on the Trust Center resources list, not the article (1 credit used)."
+    },
+    {
+     "url": "(16 pages of the Platform docs tool-use section, 1,605 pages in all)",
+     "why": "Not yet studied: 16 pages no helper answered for wait in the queue; the other 1,589 wait for your go on the next chunk."
+    }
+   ],
+   "checks": [
+    {
+     "check": "Pages read today carry today's time and how they were read",
+     "result": "ok",
+     "note": "3,417 by plain download, 0 by Firecrawl; 1 not read."
+    },
+    {
+     "check": "Every page in this run's batches was studied or listed for next run",
+     "result": "ok",
+     "note": "1,184 of 1,200 studied (98 batches); 16 left in the queue. Counts match watch/state/first-pass.json."
+    },
+    {
+     "check": "Every source's index was read",
+     "result": "ok",
+     "note": "No index failed."
+    },
+    {
+     "check": "Page count per source within 20% of last week",
+     "result": "ok",
+     "note": "Same 3,417 pages as 7 December; no source moved."
+    },
+    {
+     "check": "Copies fresh",
+     "result": "ok",
+     "note": "mac/CLAUDE.md and rahat-app copies checked on 8 December; both status clean."
+    },
+    {
+     "check": "No file-left-out",
+     "result": "ok",
+     "note": "Neither check.json says file-left-out."
+    },
+    {
+     "check": "No product-feature items, no 'no' re-asked, no rule file changed",
+     "result": "ok",
+     "note": "No answers exist yet. 695 flagged items compared; retirements (Opus 4.5 on 22 Jan 2027, Sonnet 4.5, Opus 4.8 fast mode, sampling parameters) touch nothing we use. Items 1 to 4 of 7 December are not repeated."
+    },
+    {
+     "check": "Repeated rules across project copies",
+     "result": "none",
+     "note": "Only one project copy exists (rahat-app) beside mac/CLAUDE.md; no rule sits in both and not in the master."
+    }
+   ]
+  },
   {
    "date": "2026-12-07",
    "read": {

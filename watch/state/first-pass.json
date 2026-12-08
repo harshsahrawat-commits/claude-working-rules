@@ -1,7 +1,17 @@
 {
  "about": "The first pass of the Anthropic watch: every page on the list studied once, in chunks of about 1,200 pages, each with the owner's go (the owner, 8 December 2026). go is true only between his go and the run that uses it. watch/RUN.md, The first run, says how this file is used.",
  "status": "in progress",
- "go": true,
+ "go": false,
  "chunk_limit": 1200,
- "chunks": []
+ "chunks": [
+  {
+   "date": "2026-12-08T04:04:10Z",
+   "todo": "2026-12-08T03:52:47.119443Z",
+   "studied": 1184,
+   "left": 1605
+  }
+ ],
+ "pages": 2789,
+ "studied": 1184,
+ "left": 1605
 }
