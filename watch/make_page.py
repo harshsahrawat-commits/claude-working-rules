@@ -4,7 +4,8 @@ the file the run publishes to the standing page named in watch/TASK.md. The page
 never as markup, so nothing in the data can change the page itself.
 
 page-data.json holds: updated, next_run, sources [{group, name, url, pages, pages_label, note}] and weeks,
-newest first: [{date, first_pass (one line while the first pass is open), read {direct, firecrawl, not_read}, groups [{group, pages, changed}],
+newest first: [{date, first_pass (one line while the first pass is open), answer_note (where to answer, when not
+that Saturday's session), read {direct, firecrawl, not_read}, groups [{group, pages, changed}],
 retirements [item], items [item], repeated [item with quotes [{file, line, text}]], not_read [{url, why}],
 checks [{check, result, note}]}], where an item is {n, title, anthropic, link, page_date, today, change, why,
 recommend, answer}.

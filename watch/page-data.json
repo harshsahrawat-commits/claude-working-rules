@@ -1,5 +1,5 @@
 {
- "updated": "8 December 2026 (first pass done)",
+ "updated": "8 December 2026 (first pass done, one list)",
  "next_run": "Saturday 12 December 2026, 7:25 AM IST",
  "sources": [
   {
@@ -157,7 +157,7 @@
  "weeks": [
   {
    "date": "2026-12-08",
-   "first_pass": "First pass: done; 2,789 of 2,789 pages studied, 0 left.",
+   "first_pass": "First pass done: all 2,789 pages studied on 7 and 8 December 2026. Its 15 suggestions are below as one list; answer them all at once.",
    "read": {
     "direct": 3417,
     "firecrawl": 0,
@@ -168,6 +168,102 @@
    "items": [
     {
      "n": 1,
+     "title": "Auto mode now asks instead of refusing",
+     "anthropic": "Refusing when the safety check cannot run is replaced by asking you to approve.",
+     "link": "https://code.claude.com/docs/en/changelog",
+     "page_date": "2026-12-04",
+     "today": "mac/CLAUDE.md line 16: write the Terminal line when auto mode refuses.",
+     "change": "Reword on the Mac: refuses or asks about a step you cannot approve.",
+     "why": "Stops waiting on a prompt nobody sees.",
+     "recommend": "yes",
+     "answer": ""
+    },
+    {
+     "n": 2,
+     "title": "Unused plugins cost context every turn",
+     "anthropic": "Every enabled plugin loads its skill names and descriptions each turn.",
+     "link": "https://code.claude.com/docs/en/plugins",
+     "page_date": "no date shown",
+     "today": "working-rules.md line 44: keep context lean; nothing on plugins.",
+     "change": "Switch off unused plugins; optional line 44 addition.",
+     "why": "Lower cost, sharper focus.",
+     "recommend": "yes",
+     "answer": ""
+    },
+    {
+     "n": 3,
+     "title": "Compact Instructions section in CLAUDE.md",
+     "anthropic": "A Compact Instructions section guides what survives compaction.",
+     "link": "https://code.claude.com/docs/en/how-claude-code-works",
+     "page_date": "no date shown",
+     "today": "nothing yet",
+     "change": "Add a 3-line section to project-instructions-starter.md.",
+     "why": "Long sessions lose less.",
+     "recommend": "later",
+     "answer": ""
+    },
+    {
+     "n": 4,
+     "title": "Deny rules that match parameters",
+     "anthropic": "Deny rules can match Tool(param:value), e.g. Agent(model:opus).",
+     "link": "https://code.claude.com/docs/en/whats-new",
+     "page_date": "2026-06-19",
+     "today": "working-rules.md line 41 sets models by rule only.",
+     "change": "A Mac deny rule on wrong-model helpers.",
+     "why": "Cloud threads ignore repository settings, so it works on the Mac only.",
+     "recommend": "no",
+     "answer": ""
+    },
+    {
+     "n": 5,
+     "title": "Haiku 5.5 costs five times more once a helper's prompt passes 100,000 tokens",
+     "anthropic": "Past 100,000 tokens every token of the request costs 5 times as much, output included, and cache reads and writes count toward the 100,000.",
+     "link": "https://platform.claude.com/docs/en/about-claude/models/optimizing-for-cost-and-intelligence",
+     "page_date": "no date shown",
+     "today": "working-rules.md line 41 sends searching and summarising helpers to Haiku 5.5 or Sonnet 5.5; nothing says how big a helper's job may be. watch/RUN.md line 13 puts this watch's page-reading helpers on Haiku 5.5, and several of this run's helpers reported 200,000 or more tokens used.",
+     "change": "In working-rules.md line 41, after \"Subagents that search, read logs or summarise on Haiku 5.5 or Sonnet 5.5.\", add: \"A Haiku 5.5 helper's job stays small enough that its prompt never passes 100,000 tokens; a bigger job is split or goes to Sonnet 5.5.\" The watch's own batches were already made smaller on 8 December (its second chunk cost about a third as much per page); the rule sentence waits for your answer.",
+     "why": "Saves money on every helper-heavy job, the weekly watch included. The usage figures above add up all turns, so the exact prompt size of each helper is not known; the line keeps it safe either way.",
+     "recommend": "yes",
+     "answer": ""
+    },
+    {
+     "n": 6,
+     "title": "A cloud thread that cannot resume restarts from a fresh copy and loses work not yet pushed",
+     "anthropic": "If the sandbox cannot be resumed, the thread continues from a fresh clone, so uncommitted changes can be lost; on long tasks ask Claude to commit and push work in progress.",
+     "link": "https://code.claude.com/docs/en/claude-projects",
+     "page_date": "no date shown",
+     "today": "working-rules.md, section \"Threads\" (line 98 \"A thread writes lasting facts and decisions to project memory...\"): nothing about committing or pushing unfinished work.",
+     "change": "Add to working-rules.md, section \"Threads\": \"**A thread commits and pushes its work in progress at every clean point of a long task,** on its own branch; a cloud thread's sandbox can restart from a fresh clone and lose anything not pushed.\"",
+     "why": "Protects hours of a thread's work from one sandbox failure, at no cost.",
+     "recommend": "yes",
+     "answer": ""
+    },
+    {
+     "n": 7,
+     "title": "Re-read the rules after each new model generation and drop what only worked around the old model",
+     "anthropic": "Revisit CLAUDE.md rules after major model releases: a workaround for an older model's limit can become overhead.",
+     "link": "https://code.claude.com/docs/en/large-codebases",
+     "page_date": "no date shown",
+     "today": "working-rules.md line 37 (\"delete a line nobody can justify\") deletes lines one at a time; no line says when to look again. The rules already name Opus 5.5, Sonnet 5.5, Haiku 5.5 and Fable 5.2 and contain no think-harder or verify-twice lines, so nothing needs deleting today.",
+     "change": "Add one sentence to the end of working-rules.md line 37: \"When a new model generation arrives, re-read these files once and delete any line that only worked around the older model.\"",
+     "why": "Keeps the files short as models improve; every line is read at every session start.",
+     "recommend": "yes",
+     "answer": ""
+    },
+    {
+     "n": 8,
+     "title": "A flaky test is never skipped, slowed down or rerun until it passes",
+     "anthropic": "Anthropic's team rule: Claude must not skip, add sleeps to or retry flaky tests, and if the root cause is not found the test is removed and the reason written down.",
+     "link": "https://claude.dev/blog/how-the-claude-code-team-thinks-about-verification",
+     "page_date": "2026-11-16",
+     "today": "working-rules.md, section \"Checks before code\": \"Never change an expected answer to make a test pass.\" Nothing about a test that sometimes fails.",
+     "change": "Add a line to \"Checks before code\": \"**A test that sometimes fails is never skipped, slowed with a pause or rerun until it passes.** Find the cause, or take it to the owner as a question.\" (Anthropic deletes the test when no cause is found; here the owner decides, as in the line above.)",
+     "why": "A rerun-until-green habit hides a real bug in a check the owner relies on, since the owner reads only passed or failed.",
+     "recommend": "yes",
+     "answer": ""
+    },
+    {
+     "n": 9,
      "title": "Hooks that must block fail open and use exit code 2 only",
      "anthropic": "A hook exiting 1 does not block, only exit 2 does; a hook that fails or times out lets the call through unless set to block; shell commands such as sed bypass an Edit or Write hook.",
      "link": "https://academy.claude.com/courses/claude-code-in-action/hooks",
@@ -179,7 +275,7 @@
      "answer": ""
     },
     {
-     "n": 2,
+     "n": 10,
      "title": "Back the safety lines with deny rules, because auto mode now lets pushes through",
      "anthropic": "Auto mode is the default for interactive sessions on every plan, its classifier lets pushes to the default branch through, and teams deny the most dangerous commands outright in settings.",
      "link": "https://claude.com/resources/articles/auto-mode-in-production",
@@ -191,7 +287,7 @@
      "answer": ""
     },
     {
-     "n": 3,
+     "n": 11,
      "title": "Name the model when starting a helper, or it runs on the session model",
      "anthropic": "Every subagent runs on the session model by default; the CLAUDE_CODE_SUBAGENT_MODEL variable overrides all of them.",
      "link": "https://platform.claude.com/cookbook/claude-agent-sdk-08-dynamic-workflows",
@@ -203,7 +299,7 @@
      "answer": ""
     },
     {
-     "n": 4,
+     "n": 12,
      "title": "Choose model and effort before the session starts, not midway",
      "anthropic": "Set the model and effort level before starting; changing either mid-conversation can bust the prompt cache and raise cost.",
      "link": "https://claude.com/resources/articles/maximizing-the-value-of-your-claude-code-sessions",
@@ -215,7 +311,7 @@
      "answer": ""
     },
     {
-     "n": 5,
+     "n": 13,
      "title": "Effort above high: Anthropic starts coding at xhigh, our line caps at high",
      "anthropic": "xhigh effort is recommended first for long coding and agentic tasks on Opus 4.7 and newer; Claude Code's default was raised to xhigh.",
      "link": "https://support.claude.com/en/articles/8664678-change-the-model-effort-and-thinking-settings",
@@ -227,7 +323,7 @@
      "answer": ""
     },
     {
-     "n": 6,
+     "n": 14,
      "title": "Do cloud sessions run a repository's hooks? Anthropic implies yes",
      "anthropic": "Cloud sessions do not load plugins you install yourself, so a team's security hook and its script should stay in the repo.",
      "link": "https://academy.claude.com/courses/claude-code-in-action/plugins",
@@ -239,7 +335,7 @@
      "answer": ""
     },
     {
-     "n": 7,
+     "n": 15,
      "title": "A long procedure in CLAUDE.md moves to a skill",
      "anthropic": "A 30-line procedure in CLAUDE.md should move to a skill, which loads only when invoked.",
      "link": "https://claude.com/resources/articles/steering-claude-code-skills-hooks-rules-subagents-and-more",
@@ -298,205 +394,14 @@
      "check": "Repeated rules across project copies",
      "result": "none",
      "note": "Only rahat-app and mac/CLAUDE.md exist; nothing sits in both and not in the master."
-    }
-   ]
-  },
-  {
-   "date": "2026-12-08",
-   "first_pass": "First pass: 1,184 of 2,789 pages studied, 1,605 left; the next chunk waits for your go.",
-   "read": {
-    "direct": 3417,
-    "firecrawl": 1,
-    "not_read": 1
-   },
-   "groups": [],
-   "retirements": [],
-   "items": [
-    {
-     "n": 1,
-     "title": "Haiku 5.5 costs five times more once a helper's prompt passes 100,000 tokens",
-     "anthropic": "Past 100,000 tokens every token of the request costs 5 times as much, output included, and cache reads and writes count toward the 100,000.",
-     "link": "https://platform.claude.com/docs/en/about-claude/models/optimizing-for-cost-and-intelligence",
-     "page_date": "no date shown",
-     "today": "working-rules.md line 41 sends searching and summarising helpers to Haiku 5.5 or Sonnet 5.5; nothing says how big a helper's job may be. watch/RUN.md line 13 puts this watch's page-reading helpers on Haiku 5.5, and several of this run's helpers reported 200,000 or more tokens used.",
-     "change": "In working-rules.md line 41, after \"Subagents that search, read logs or summarise on Haiku 5.5 or Sonnet 5.5.\", add: \"A Haiku 5.5 helper's job stays small enough that its prompt never passes 100,000 tokens; a bigger job is split or goes to Sonnet 5.5.\" And in watch/RUN.md step 5 cut a batch to the pages that fit that size.",
-     "why": "Saves money on every helper-heavy job, the weekly watch included. The usage figures above add up all turns, so the exact prompt size of each helper is not known; the line keeps it safe either way.",
-     "recommend": "yes",
-     "answer": ""
     },
     {
-     "n": 2,
-     "title": "A cloud thread that cannot resume restarts from a fresh copy and loses work not yet pushed",
-     "anthropic": "If the sandbox cannot be resumed, the thread continues from a fresh clone, so uncommitted changes can be lost; on long tasks ask Claude to commit and push work in progress.",
-     "link": "https://code.claude.com/docs/en/claude-projects",
-     "page_date": "no date shown",
-     "today": "working-rules.md, section \"Threads\" (line 98 \"A thread writes lasting facts and decisions to project memory...\"): nothing about committing or pushing unfinished work.",
-     "change": "Add to working-rules.md, section \"Threads\": \"**A thread commits and pushes its work in progress at every clean point of a long task,** on its own branch; a cloud thread's sandbox can restart from a fresh clone and lose anything not pushed.\"",
-     "why": "Protects hours of a thread's work from one sandbox failure, at no cost.",
-     "recommend": "yes",
-     "answer": ""
-    },
-    {
-     "n": 3,
-     "title": "Re-read the rules after each new model generation and drop what only worked around the old model",
-     "anthropic": "Revisit CLAUDE.md rules after major model releases: a workaround for an older model's limit can become overhead.",
-     "link": "https://code.claude.com/docs/en/large-codebases",
-     "page_date": "no date shown",
-     "today": "working-rules.md line 37 (\"delete a line nobody can justify\") deletes lines one at a time; no line says when to look again. The rules already name Opus 5.5, Sonnet 5.5, Haiku 5.5 and Fable 5.2 and contain no think-harder or verify-twice lines, so nothing needs deleting today.",
-     "change": "Add one sentence to the end of working-rules.md line 37: \"When a new model generation arrives, re-read these files once and delete any line that only worked around the older model.\"",
-     "why": "Keeps the files short as models improve; every line is read at every session start.",
-     "recommend": "yes",
-     "answer": ""
-    },
-    {
-     "n": 4,
-     "title": "A flaky test is never skipped, slowed down or rerun until it passes",
-     "anthropic": "Anthropic's team rule: Claude must not skip, add sleeps to or retry flaky tests, and if the root cause is not found the test is removed and the reason written down.",
-     "link": "https://claude.dev/blog/how-the-claude-code-team-thinks-about-verification",
-     "page_date": "2026-11-16",
-     "today": "working-rules.md, section \"Checks before code\": \"Never change an expected answer to make a test pass.\" Nothing about a test that sometimes fails.",
-     "change": "Add a line to \"Checks before code\": \"**A test that sometimes fails is never skipped, slowed with a pause or rerun until it passes.** Find the cause, or take it to the owner as a question.\" (Anthropic deletes the test when no cause is found; here the owner decides, as in the line above.)",
-     "why": "A rerun-until-green habit hides a real bug in a check the owner relies on, since the owner reads only passed or failed.",
-     "recommend": "yes",
-     "answer": ""
+     "check": "One list for the whole first pass",
+     "result": "ok",
+     "note": "The 7 December run's 4 items, chunk 1's 4 and chunk 2's 7, renumbered 1 to 15; digests/2026-12-08-first-pass.md maps the numbers."
     }
    ],
-   "repeated": [],
-   "not_read": [
-    {
-     "url": "https://support.claude.com/en/articles/14479288-claude-cowork-architecture-overview",
-     "why": "The plain download and Firecrawl both land on the Trust Center resources list, not the article (1 credit used)."
-    },
-    {
-     "url": "(16 pages of the Platform docs tool-use section, 1,605 pages in all)",
-     "why": "Not yet studied: 16 pages no helper answered for wait in the queue; the other 1,589 wait for your go on the next chunk."
-    }
-   ],
-   "checks": [
-    {
-     "check": "Pages read today carry today's time and how they were read",
-     "result": "ok",
-     "note": "3,417 by plain download, 0 by Firecrawl; 1 not read."
-    },
-    {
-     "check": "Every page in this run's batches was studied or listed for next run",
-     "result": "ok",
-     "note": "1,184 of 1,200 studied (98 batches); 16 left in the queue. Counts match watch/state/first-pass.json."
-    },
-    {
-     "check": "Every source's index was read",
-     "result": "ok",
-     "note": "No index failed."
-    },
-    {
-     "check": "Page count per source within 20% of last week",
-     "result": "ok",
-     "note": "Same 3,417 pages as 7 December; no source moved."
-    },
-    {
-     "check": "Copies fresh",
-     "result": "ok",
-     "note": "mac/CLAUDE.md and rahat-app copies checked on 8 December; both status clean."
-    },
-    {
-     "check": "No file-left-out",
-     "result": "ok",
-     "note": "Neither check.json says file-left-out."
-    },
-    {
-     "check": "No product-feature items, no 'no' re-asked, no rule file changed",
-     "result": "ok",
-     "note": "No answers exist yet. 695 flagged items compared; retirements (Opus 4.5 on 22 Jan 2027, Sonnet 4.5, Opus 4.8 fast mode, sampling parameters) touch nothing we use. Items 1 to 4 of 7 December are not repeated."
-    },
-    {
-     "check": "Repeated rules across project copies",
-     "result": "none",
-     "note": "Only one project copy exists (rahat-app) beside mac/CLAUDE.md; no rule sits in both and not in the master."
-    }
-   ]
-  },
-  {
-   "date": "2026-12-07",
-   "read": {
-    "direct": 3417,
-    "firecrawl": 0,
-    "not_read": 1
-   },
-   "groups": [],
-   "retirements": [],
-   "items": [
-    {
-     "n": 1,
-     "title": "Auto mode now asks instead of refusing",
-     "anthropic": "Refusing when the safety check cannot run is replaced by asking you to approve.",
-     "link": "https://code.claude.com/docs/en/changelog",
-     "page_date": "2026-12-04",
-     "today": "mac/CLAUDE.md line 16: write the Terminal line when auto mode refuses.",
-     "change": "Reword on the Mac: refuses or asks about a step you cannot approve.",
-     "why": "Stops waiting on a prompt nobody sees.",
-     "recommend": "yes",
-     "answer": ""
-    },
-    {
-     "n": 2,
-     "title": "Unused plugins cost context every turn",
-     "anthropic": "Every enabled plugin loads its skill names and descriptions each turn.",
-     "link": "https://code.claude.com/docs/en/plugins",
-     "page_date": "no date shown",
-     "today": "working-rules.md line 44: keep context lean; nothing on plugins.",
-     "change": "Switch off unused plugins; optional line 44 addition.",
-     "why": "Lower cost, sharper focus.",
-     "recommend": "yes",
-     "answer": ""
-    },
-    {
-     "n": 3,
-     "title": "Compact Instructions section in CLAUDE.md",
-     "anthropic": "A Compact Instructions section guides what survives compaction.",
-     "link": "https://code.claude.com/docs/en/how-claude-code-works",
-     "page_date": "no date shown",
-     "today": "nothing yet",
-     "change": "Add a 3-line section to project-instructions-starter.md.",
-     "why": "Long sessions lose less.",
-     "recommend": "later",
-     "answer": ""
-    },
-    {
-     "n": 4,
-     "title": "Deny rules that match parameters",
-     "anthropic": "Deny rules can match Tool(param:value), e.g. Agent(model:opus).",
-     "link": "https://code.claude.com/docs/en/whats-new",
-     "page_date": "2026-06-19",
-     "today": "working-rules.md line 41 sets models by rule only.",
-     "change": "A Mac deny rule on wrong-model helpers.",
-     "why": "Cloud threads ignore repository settings, so it works on the Mac only.",
-     "recommend": "no",
-     "answer": ""
-    }
-   ],
-   "repeated": [],
-   "not_read": [
-    {
-     "url": "https://support.claude.com/en/articles/14479288-claude-cowork-architecture-overview",
-     "why": "redirected to Trust Center"
-    },
-    {
-     "url": "(about 3,080 pages)",
-     "why": "downloaded but not yet studied: parts 2-4 of the first run"
-    }
-   ],
-   "checks": [
-    {
-     "check": "Pages read today",
-     "result": "ok",
-     "note": "3,417 by plain download"
-    },
-    {
-     "check": "Copies freshness",
-     "result": "not checked",
-     "note": "first run, partial"
-    }
-   ]
+   "answer_note": "Answer to Claude in the chat where you asked for this review, like 1 yes, 2 no, 3 later."
   }
  ]
 }
