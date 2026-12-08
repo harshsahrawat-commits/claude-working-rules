@@ -1,5 +1,5 @@
 {
- "updated": "8 December 2026 (first pass, chunk 1)",
+ "updated": "8 December 2026 (first pass done)",
  "next_run": "Saturday 12 December 2026, 7:25 AM IST",
  "sources": [
   {
@@ -155,6 +155,152 @@
   }
  ],
  "weeks": [
+  {
+   "date": "2026-12-08",
+   "first_pass": "First pass: done; 2,789 of 2,789 pages studied, 0 left.",
+   "read": {
+    "direct": 3417,
+    "firecrawl": 0,
+    "not_read": 1
+   },
+   "groups": [],
+   "retirements": [],
+   "items": [
+    {
+     "n": 1,
+     "title": "Hooks that must block fail open and use exit code 2 only",
+     "anthropic": "A hook exiting 1 does not block, only exit 2 does; a hook that fails or times out lets the call through unless set to block; shell commands such as sed bypass an Edit or Write hook.",
+     "link": "https://academy.claude.com/courses/claude-code-in-action/hooks",
+     "page_date": "no date shown",
+     "today": "working-rules.md line 37 says a no-exception rule is enforced by a CI check, a deny rule or a hook, but says nothing about how a hook must be written to really block.",
+     "change": "Add to the end of line 37: \"A hook that must block exits with code 2 and is set to block when it fails; it cannot see edits made through shell commands, so the CI check stays the backstop.\"",
+     "why": "Stops a rule that looks enforced but silently is not; costs one sentence.",
+     "recommend": "yes",
+     "answer": ""
+    },
+    {
+     "n": 2,
+     "title": "Back the safety lines with deny rules, because auto mode now lets pushes through",
+     "anthropic": "Auto mode is the default for interactive sessions on every plan, its classifier lets pushes to the default branch through, and teams deny the most dangerous commands outright in settings.",
+     "link": "https://claude.com/resources/articles/auto-mode-in-production",
+     "page_date": "no date shown (auto-mode-default article)",
+     "today": "working-rules.md line 85 (\"Never run a permanent delete, a force-push to a shared branch or a production write without the approval...\") and line 84 are only words; the rahat-app copy (projects/rahat-app/CLAUDE.md line 113) already denies erase commands and .env in .claude/settings.json, but no master line or setup file says every project does.",
+     "change": "Add to line 85: \"Each project also denies these commands, and reading .env files, in `.claude/settings.json`, because auto mode would let them through.\" Add the same deny list to project-setup.md.",
+     "why": "A force-push or a secret read is blocked every time instead of depending on Claude's judgment; Rahat already works this way.",
+     "recommend": "yes",
+     "answer": ""
+    },
+    {
+     "n": 3,
+     "title": "Name the model when starting a helper, or it runs on the session model",
+     "anthropic": "Every subagent runs on the session model by default; the CLAUDE_CODE_SUBAGENT_MODEL variable overrides all of them.",
+     "link": "https://platform.claude.com/cookbook/claude-agent-sdk-08-dynamic-workflows",
+     "page_date": "no date shown",
+     "today": "working-rules.md line 42 puts search, log-reading and summarising subagents on Haiku 5.5 or Sonnet 5.5, but not how to make that happen.",
+     "change": "Add to line 42: \"Name the model each time a helper starts; an unnamed one runs on the main model.\"",
+     "why": "Without it, cheap helper jobs silently cost Opus prices.",
+     "recommend": "yes",
+     "answer": ""
+    },
+    {
+     "n": 4,
+     "title": "Choose model and effort before the session starts, not midway",
+     "anthropic": "Set the model and effort level before starting; changing either mid-conversation can bust the prompt cache and raise cost.",
+     "link": "https://claude.com/resources/articles/maximizing-the-value-of-your-claude-code-sessions",
+     "page_date": "no date shown",
+     "today": "working-rules.md line 44: \"Never switch model inside a running session.\" Effort is not named. Anthropic's two cookbooks disagree on a per-message effort raise (cost-optimization says it invalidates the cache, latency-optimization says it keeps it).",
+     "change": "Change line 44 to \"Never switch model or effort inside a running session.\"",
+     "why": "Keeps cached context cheap; the one-word change matches how we already treat the model.",
+     "recommend": "yes",
+     "answer": ""
+    },
+    {
+     "n": 5,
+     "title": "Effort above high: Anthropic starts coding at xhigh, our line caps at high",
+     "anthropic": "xhigh effort is recommended first for long coding and agentic tasks on Opus 4.7 and newer; Claude Code's default was raised to xhigh.",
+     "link": "https://support.claude.com/en/articles/8664678-change-the-model-effort-and-thinking-settings",
+     "page_date": "no date shown",
+     "today": "working-rules.md line 43: \"Effort never goes above high. If high is not enough, try the next model up at a lower effort.\" Line 42 already uses Opus 5.5 at medium or high.",
+     "change": "No change suggested. If you want xhigh for long migrations only, line 43 would read \"above high only for a long migration, set at the start\".",
+     "why": "xhigh costs more usage; Anthropic's own Opus 5.5 guidance (Academy) starts at medium and moves to high when medium stalls, which matches our line 42.",
+     "recommend": "no",
+     "answer": ""
+    },
+    {
+     "n": 6,
+     "title": "Do cloud sessions run a repository's hooks? Anthropic implies yes",
+     "anthropic": "Cloud sessions do not load plugins you install yourself, so a team's security hook and its script should stay in the repo.",
+     "link": "https://academy.claude.com/courses/claude-code-in-action/plugins",
+     "page_date": "no date shown",
+     "today": "working-rules.md line 37: \"Threads of a Claude Code project run neither a repository's hooks nor its deny rules, so a rule they must keep needs a CI check.\"",
+     "change": "Test it once in one thread (a hook that writes a marker file). If repo hooks do run, change the clause to \"run a repository's hooks but not plugins you installed yourself\".",
+     "why": "Our line may be too pessimistic, and a working hook is a faster check than waiting for CI; but I cannot confirm it from here.",
+     "recommend": "later",
+     "answer": ""
+    },
+    {
+     "n": 7,
+     "title": "A long procedure in CLAUDE.md moves to a skill",
+     "anthropic": "A 30-line procedure in CLAUDE.md should move to a skill, which loads only when invoked.",
+     "link": "https://claude.com/resources/articles/steering-claude-code-skills-hooks-rules-subagents-and-more",
+     "page_date": "no date shown",
+     "today": "working-rules.md line 38 (\"Write down only what Claude cannot find...\") gives no size at which a procedure leaves CLAUDE.md.",
+     "change": "Add to line 38: \"A step-by-step procedure of about 30 lines goes in a skill, which loads only when used.\"",
+     "why": "Keeps every session's starting context small, as line 38 already wants.",
+     "recommend": "yes",
+     "answer": ""
+    }
+   ],
+   "repeated": [],
+   "not_read": [
+    {
+     "url": "https://support.claude.com/en/articles/14479288-claude-cowork-architecture-overview",
+     "why": "Plain download blocked by the proxy (403); earlier Firecrawl read landed on the Trust Center list, so not retried this run."
+    }
+   ],
+   "checks": [
+    {
+     "check": "Pages read today carry today's time and how they were read",
+     "result": "ok",
+     "note": "3,417 by plain download, 0 by Firecrawl, 1 not read; 0 new, 0 changed."
+    },
+    {
+     "check": "Every page in this run's batches was studied or listed for next run",
+     "result": "ok",
+     "note": "1,605 of 1,605 studied in 126 batches; first pass done, 2,789 of 2,789 per watch/state/first-pass.json (chunk_limit set back to 1,200)."
+    },
+    {
+     "check": "Every source's index was read",
+     "result": "ok",
+     "note": "No index failed."
+    },
+    {
+     "check": "Page count per source within 20% of last time",
+     "result": "ok",
+     "note": "Same counts as the first chunk earlier today."
+    },
+    {
+     "check": "Copies fresh",
+     "result": "ok",
+     "note": "mac/CLAUDE.md and rahat-app copies checked 8 December, both clean."
+    },
+    {
+     "check": "No file-left-out",
+     "result": "ok",
+     "note": "Neither check.json says file-left-out."
+    },
+    {
+     "check": "No product-feature items, no 'no' re-asked, no rule file changed",
+     "result": "ok",
+     "note": "No answers exist yet. 231 flagged items compared. Retirements touching us: none (Sonnet 4.6 leaves Claude Code's model list for Pro and Max on 17 Dec 2026; we do not use it). Items 1 to 4 of the earlier run today are not repeated."
+    },
+    {
+     "check": "Repeated rules across project copies",
+     "result": "none",
+     "note": "Only rahat-app and mac/CLAUDE.md exist; nothing sits in both and not in the master."
+    }
+   ]
+  },
   {
    "date": "2026-12-08",
    "first_pass": "First pass: 1,184 of 2,789 pages studied, 1,605 left; the next chunk waits for your go.",
