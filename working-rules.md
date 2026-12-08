@@ -108,6 +108,7 @@ These hold when Claude runs as a project: a coordinator in the project chat and 
 ### Threads
 
 - **A thread merges its own pull request** once the review of its head commit is clean and the required checks are green on that commit, unless the owner said they want to see it first or the change drifted from its brief.
+- **A ready pull request is merged at once, never left sitting.** As soon as its head commit has a clean review and green required checks, the thread merges it. If the merge has to wait for something else (another pull request, `main` frozen for a migration, a database slot), the thread sets itself a reminder, checks again every 15 minutes and merges the moment it can. The reason: a clean, green pull request sat unmerged for four hours because its thread missed that `main` had reopened (the owner, 8 December 2026).
 - **The project's reviewer thread reviews every pull request,** as `docs/code-review.md` says. It wrote none of the code, and it is replaced after about fifteen reviews or one day with a hand-over in project memory.
 - **A thread never sits idle behind a check, a review or the owner's computer** while other work can go ahead without lowering quality.
 - **A thread writes lasting facts and decisions to project memory in the turn it learns them,** and a hand-over before it closes.
