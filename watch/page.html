@@ -118,7 +118,7 @@ const $ = id => document.getElementById(id);
 const fmt = n => Number(n || 0).toLocaleString("en-IN");
 
 $("status").innerHTML = week
-  ? `Last run <b>${esc(week.date)}</b>: ${fmt(week.read && week.read.direct)} pages read directly, ${fmt(week.read && week.read.firecrawl)} through Firecrawl, ${fmt(week.read && week.read.not_read)} not read. Next run <b>${esc(D.next_run)}</b>.`
+  ? `Last run <b>${esc(week.date)}</b>: ${fmt(week.read && week.read.direct)} pages read directly, ${fmt(week.read && week.read.firecrawl)} through Firecrawl, ${fmt(week.read && week.read.not_read)} not read. Next run <b>${esc(D.next_run)}</b>.${week.first_pass ? `<br><b>${esc(week.first_pass)}</b>` : ""}`
   : `The first run is <b>${esc(D.next_run)}</b>. It reads all of about 2,800 pages live that day and compares them with how you work.`;
 $("answer").innerHTML = week && week.items && week.items.length
   ? `Answer in that Saturday's session, opened from the Mac app's Scheduled page, like <code>1 yes, 2 no, 3 later</code>.`
