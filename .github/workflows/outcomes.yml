@@ -40,3 +40,7 @@ jobs:
           git commit -q -m "Count the week's outcomes"
           for i in 1 2 3; do git pull -q --rebase origin main && git push -q origin HEAD:main && exit 0; sleep 5; done
           exit 1
+      - name: Problem report
+        if: always()
+        run: |
+          if [ "${{ job.status }}" = "success" ]; then echo "Problem report: none" >> "$GITHUB_STEP_SUMMARY"; else echo "Problem report: the weekly outcome count did not finish (${{ job.status }}); open this run's log" >> "$GITHUB_STEP_SUMMARY"; fi

@@ -50,7 +50,7 @@ The owner wants to keep up with everything Anthropic publishes about building wi
    - `mac/CLAUDE.md` was copied in the last 8 days and each `projects/*/check.json` names the project's latest CLAUDE.md commit; if not, say which.
    - No `check.json` (`mac/`, `projects/*/`) says `file-left-out`. If one does, it is item 1 on the page: which file and line held something shaped like a key, and that the owner removes it from his own file and replaces the key; the copy then follows by itself.
    - No item compares with a product's own features; no "no" came back with an unchanged fingerprint; no rule file changed in this run.
-10. **The last message** of the run is, while the first pass is open, its line ("First pass: N of M pages studied, K left; the next chunk waits for your go"), then the numbered list, one line each with its recommendation, and the line: "Answer like: 1 yes, 2 no, 3 later."
+10. **The last message** of the run is, while the first pass is open, its line ("First pass: N of M pages studied, K left; the next chunk waits for your go"), then the numbered list, one line each with its recommendation, and the line: "Answer like: 1 yes, 2 no, 3 later." Then, last, one line `Problem report: none` or `Problem report: <what went wrong, which step, what is left undone>` (working-rules.md, "Every unattended run ends with one problem-report line"); a download that failed, a page not republished, a push refused or a check that did not pass goes there.
 
 ## When the owner answers in this run's session
 
