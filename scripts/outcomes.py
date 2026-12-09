@@ -76,9 +76,33 @@ def fetch(repo, path):
         return None
 
 
+COVER = r"cover(s|ed|ing)?"
+
+
+def cover_lines(repo):
+    """Lines in code files (.ts/.tsx, not migrations or docs) that still say cover, from a shallow clone of the
+    default branch: the owner's word is substitution. The token is passed as a header and never printed."""
+    import base64, tempfile
+    token = os.environ.get("GH_TOKEN")
+    if not token:
+        return None
+    auth = base64.b64encode(f"x-access-token:{token}".encode()).decode()
+    with tempfile.TemporaryDirectory() as d:
+        git = ["git", "-c", f"http.extraheader=AUTHORIZATION: basic {auth}"]
+        got = subprocess.run(git + ["clone", "-q", "--depth", "1", f"https://github.com/{repo}.git", d],
+                             capture_output=True, text=True)
+        if got.returncode:
+            return None
+        out = subprocess.run(
+            ["git", "-C", d, "grep", "-I", "-i", "-w", "-E", COVER, "--", "*.ts", "*.tsx",
+             ":(exclude)supabase/migrations", ":(exclude)docs", ":(exclude)node_modules"],
+            capture_output=True, text=True)
+        return len(out.stdout.splitlines())  # grep exits 1 with no match: zero lines
+
+
 def standing(repo):
     """Old wording left (Rahat's screen-words baseline) and the size of the rulebook (CLAUDE.md)."""
-    out = {"old_words": None, "rule_words": None, "never": None}
+    out = {"old_words": None, "rule_words": None, "never": None, "cover": None}
     base = fetch(repo, "lib/screen-words-baseline.json")
     if base:
         try:
@@ -86,6 +110,8 @@ def standing(repo):
             out["old_words"] = sum(len(v) for group in d.values() for v in group.values())
         except (ValueError, AttributeError, TypeError):
             pass
+    if base:  # a project with the screen-words check also keeps the owner's word "substitution"
+        out["cover"] = cover_lines(repo)
     rules = fetch(repo, "CLAUDE.md")
     if rules:
         out["rule_words"] = len(rules.split())
@@ -151,7 +177,7 @@ def previous(path, last, repo):
     if not rows:
         return None
     r = rows[-1]
-    return dict(zip(["week", "repo", "missed", "planted", "escaped", "old_words", "rule_words", "never"], r))
+    return dict(zip(["week", "repo", "missed", "planted", "escaped", "old_words", "rule_words", "never", "cover"], r))
 
 
 def vs(now, before):
@@ -191,6 +217,7 @@ def main():
                   + (f" (last week {prev['planted']} and {prev['missed']})" if prev and prev.get("planted") not in (None, "", "-") else "")
                   if r["planted"] else "none reported") + " (counted from the reviewers' prose, so approximate)",
                   f"- Old wording left (screen-words baseline entries): {vs(r['old_words'], (prev or {}).get('old_words'))}",
+                  f"- Code lines still saying cover (.ts/.tsx, not migrations or docs): {vs(r['cover'], (prev or {}).get('cover'))}",
                   f"- Rulebook size (CLAUDE.md words): {vs(r['rule_words'], (prev or {}).get('rule_words'))}; "
                   f"lines saying never: {vs(r['never'], (prev or {}).get('never'))}",
                   ""]
@@ -202,7 +229,7 @@ def main():
         return "-" if v is None else v
     mtsv = "".join(
         f"{last:%Y-%m-%d}\t{r['repo']}\t{r['missed']}\t{r['planted']}\t{len(r['escaped'])}\t{dash(r['old_words'])}\t"
-        f"{dash(r['rule_words'])}\t{dash(r['never'])}\n" for r in rows)
+        f"{dash(r['rule_words'])}\t{dash(r['never'])}\t{dash(r['cover'])}\n" for r in rows)
     if os.environ.get("DRY_RUN") == "1":
         print(text)
         print(tsv, end="")
@@ -217,7 +244,7 @@ def main():
     with open(path, "a") as f:
         f.write(head + tsv)
     mpath = "outcomes/measures.tsv"
-    mhead = "" if os.path.exists(mpath) else "week_ending\trepo\tmissed\tplanted\tescaped\told_words\trule_words\tnever\n"
+    mhead = "" if os.path.exists(mpath) else "week_ending\trepo\tmissed\tplanted\tescaped\told_words\trule_words\tnever\tcover\n"
     with open(mpath, "a") as f:
         f.write(mhead + mtsv)
     print(text)
