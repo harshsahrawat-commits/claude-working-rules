@@ -1,0 +1,41 @@
+# The weekly outcome count (the owner, 9 December 2026; working-rules.md, "Outcomes are counted every week").
+# Every Saturday it counts the week before in each joined project (scripts/outcomes.py) and saves the numbers
+# in outcomes/. The Saturday Anthropic watch starts it (watch/RUN.md, step 2), because GitHub's own schedule
+# has fired only once in this repository; the schedule below stays as a backup, and a second start that week
+# finds the file already written and stops. The rules robot's key only reads the projects' pull requests.
+name: Count the week's outcomes
+on:
+  schedule:
+    - cron: "33 2 * * 6"
+  workflow_dispatch:
+concurrency:
+  group: outcomes
+  cancel-in-progress: false
+permissions:
+  contents: write
+jobs:
+  count:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - id: app
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2.2.2
+        with:
+          app-id: ${{ secrets.RULES_APP_ID }}
+          private-key: ${{ secrets.RULES_APP_KEY }}
+          owner: ${{ github.repository_owner }}
+          permission-contents: read
+          permission-pull-requests: read
+      - name: Count the week before in each joined project
+        run: python3 scripts/outcomes.py >> "$GITHUB_STEP_SUMMARY"
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+      - name: Save the count
+        run: |
+          python3 scripts/public_check.py --scan outcomes/*
+          git add outcomes
+          git diff --cached --quiet && { echo "No change."; exit 0; }
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -q -m "Count the week's outcomes"
+          for i in 1 2 3; do git pull -q --rebase origin main && git push -q origin HEAD:main && exit 0; sleep 5; done
+          exit 1
