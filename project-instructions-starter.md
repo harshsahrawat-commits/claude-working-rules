@@ -46,6 +46,7 @@ Approved by the owner, 7 December 2026. Made from the instructions of the Rahat 
 
 ## My Mac
 
+- **Before telling me a step needs my computer, check the repository's visibility.** A public repository's checks run on GitHub's machines; the Mac is only for what only it can do (production dry runs and migration pushes, browser walk-throughs, local data loads). A check queued while the repository was private is restarted by updating the branch with main, not by a re-run.
 - **Remote Control has my standing go-ahead;** never ask whether I am at the Mac. A session opens by naming the project and the thread. Before each Mac step say what it is and roughly how long it takes, check the session is connected, close it after the step, and relay every permission prompt. If nothing comes back within ten minutes, check again, send once more, and report. Never print a secret: a command that touches one prints only its length, its host or whether it parses.
 
 ## Keeping the rules true
