@@ -40,7 +40,7 @@ In a Claude Code project with no reviewer thread yet, ask the coordinator to sta
 
 If the decision-cards plugin is installed and the project has no decision-cards settings, run `/decision-cards:setup`. If the plugin is missing, tell the owner in one line where to add it (Project settings > Plugins in a Claude project, or Plugins > Add on the Mac).
 
-There is no test space and no trial: cards go straight into the project's decisions space as drafts, and each becomes final when the owner taps Good to go on its cards page (the owner, 7 and 8 December 2026). A Claude Code project keeps its settings in its project files and saves cards in the hourly sweep. A repository also worked on in sessions outside a project gets `.claude/decision-cards.json` with `mode` standalone, so those sessions save their own drafts near their end; the setup says how.
+There is no test space and no trial: cards go straight into the project's decisions space as drafts, and each becomes final when the owner taps Good to go on its cards page (the owner, 7 and 8 December 2026). A Claude Code project keeps its settings in its project files and saves cards in a daily sweep, about twenty minutes before the 9 PM check, which a session also starts at once when the owner signs off (the owner, 11 December 2026, in place of the hourly sweep, because most hourly runs found nothing). A repository also worked on in sessions outside a project gets `.claude/decision-cards.json` with `mode` standalone, so those sessions save their own drafts near their end; the setup says how.
 
 ## 6. Supermemory
 
