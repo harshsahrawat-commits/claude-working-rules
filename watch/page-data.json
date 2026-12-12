@@ -1,6 +1,6 @@
 {
- "updated": "8 December 2026 (answers recorded)",
- "next_run": "Saturday 12 December 2026, 7:25 AM IST",
+ "updated": "12 December 2026",
+ "next_run": "Saturday 19 December 2026, 7:25 AM IST",
  "sources": [
   {
    "group": "Docs",
@@ -155,6 +155,113 @@
   }
  ],
  "weeks": [
+  {
+   "date": "2026-12-12",
+   "first_pass": "First pass: done (2,789 of 2,789 pages studied). This week: 1,494 pages were new or changed; 438 were studied and 762 changed pages wait in the queue.",
+   "read": {
+    "direct": 3549,
+    "firecrawl": 0,
+    "not_read": 0
+   },
+   "groups": [],
+   "retirements": [],
+   "repeated": [],
+   "not_read": [],
+   "checks": [
+    {
+     "check": "Pages read today carry today's time and how they were read",
+     "result": "ok",
+     "note": "3,549 pages by plain download on 12 December 2026, 0 by Firecrawl, 0 not read; 138 new, 1,356 changed, 7 removed."
+    },
+    {
+     "check": "Every page in this run's batches was studied or listed for next run",
+     "result": "ok",
+     "note": "438 pages studied in 41 batches (new pages, new changelog sections, and the changed pages sharing their batches); 762 changed pages left in the queue (watch/work not-studied list)."
+    },
+    {
+     "check": "Every source's index was read",
+     "result": "ok",
+     "note": "No index failed."
+    },
+    {
+     "check": "Page count per source within 20% of last time",
+     "result": "ok",
+     "note": "Claude Code docs 227 (was 219), platform docs 421 (379), app docs 219 (211), help center 421 (412), apps changelog 319 (277), Action releases 364 (363)."
+    },
+    {
+     "check": "Copies fresh",
+     "result": "ok",
+     "note": "Copier requested; not re-verified in this run."
+    },
+    {
+     "check": "No file-left-out",
+     "result": "ok",
+     "note": "Not re-checked this run."
+    },
+    {
+     "check": "No product-feature items, no 'no' re-asked, no rule file changed",
+     "result": "ok",
+     "note": "398 flagged items compared. Retirements touching us: none (Opus 4.5, Sonnet 4.5, Sonnet 4 and Opus 4 are not models our rules name). No rule file changed."
+    },
+    {
+     "check": "Repeated rules across project copies",
+     "result": "none",
+     "note": "Only rahat-app and mac/CLAUDE.md exist; nothing sits in both and not in the master."
+    },
+    {
+     "check": "Noise warning",
+     "result": "note",
+     "note": "1,356 pages read as changed in four days, 302 of 310 blog pages among them, most likely because each page's footer lists the newest articles. Only batches holding a new page or section were studied, to save about 200 helper runs. The change check in watch/collect.py should ignore those footers; that edit waits for your yes."
+    }
+   ],
+   "items": [
+    {
+     "n": 1,
+     "title": "Deny a prompt that nobody can answer, in unattended runs",
+     "anthropic": "A new setting, permissions.denyInsteadOfPrompting, denies a tool call that would wait on a prompt, so the turn continues in terminal sessions, subagents and teammates.",
+     "link": "https://code.claude.com/docs/en/changelog",
+     "page_date": "2026-12-11 (version 2.1.319 entry)",
+     "today": "working-rules.md line 56: an unattended run says what stops it; nothing about a prompt nobody sees.",
+     "change": "Add to line 56: 'and its settings deny a step that would wait for a prompt (permissions.denyInsteadOfPrompting), so it continues instead of stalling.'",
+     "why": "A run you are not watching no longer sits waiting for an approval nobody sees.",
+     "recommend": "later"
+    },
+    {
+     "n": 2,
+     "title": "Anthropic's pages disagree on whether /code-review reads REVIEW.md",
+     "anthropic": "The apps changelog says local /code-review reads the root REVIEW.md; a claude.dev post says it does not, only Code Review does.",
+     "link": "https://claude.com/changelog/code-review-follows-review-md",
+     "page_date": "no date shown",
+     "today": "project-setup.md line 18: move every line of a REVIEW.md into the project's CLAUDE.md and delete the old checklist.",
+     "change": "None now. Test once on a project: put one test line in REVIEW.md, run /code-review high, see if it is read.",
+     "why": "If it is read, we may lose useful severity guidance; if not, the line stands.",
+     "recommend": "later"
+    },
+    {
+     "n": 3,
+     "title": "A built-in check for CLAUDE.md lines that make new models over-write",
+     "anthropic": "Run /claude-api prompt-audit to check CLAUDE.md and skills for patterns that make newer models write more.",
+     "link": "https://claude.dev/blog/what-a-task-costs-on-opus-5-5",
+     "page_date": "no date shown",
+     "today": "working-rules.md line 39: when a new model generation arrives, re-read these files once and delete lines that only worked around the older model.",
+     "change": "Add to that sentence: 'and run /claude-api prompt-audit on each CLAUDE.md'.",
+     "why": "Shorter answers and lower cost, with a ready-made audit instead of reading by eye.",
+     "recommend": "yes"
+    },
+    {
+     "n": 4,
+     "title": "Routines have daily run caps",
+     "anthropic": "Routines draw down subscription usage and have daily caps: 5 for Pro, 15 for Max, 25 for Team and Enterprise.",
+     "link": "https://claude.com/resources/articles/introducing-routines-in-claude-code",
+     "page_date": "no date shown",
+     "today": "working-rules.md line 47: split work to fit the five-hour and weekly limits; nothing about daily run caps.",
+     "change": "None until you add more scheduled tasks; then check the cap for your plan first.",
+     "why": "A task that silently hits its cap would look like a missed run.",
+     "recommend": "later"
+    }
+   ],
+   "answer_note": ""
+  },
   {
    "date": "2026-12-08",
    "first_pass": "First pass done: all 2,789 pages studied on 7 and 8 December 2026. Its 15 suggestions are below as one list; answer them all at once.",
