@@ -1,30 +1,30 @@
 {
- "updated": "12 December 2026",
+ "updated": "18 December 2026",
  "next_run": "Saturday 19 December 2026, 7:25 AM IST",
  "sources": [
   {
    "group": "Docs",
    "name": "Claude Code docs",
    "url": "https://code.claude.com/docs",
-   "pages": 219
+   "pages": 229
   },
   {
    "group": "Docs",
    "name": "Claude Platform docs",
    "url": "https://platform.claude.com/docs",
-   "pages": 379
+   "pages": 505
   },
   {
    "group": "Docs",
    "name": "Claude app docs",
    "url": "https://claude.com/docs",
-   "pages": 211
+   "pages": 266
   },
   {
    "group": "Docs",
    "name": "Help center (English)",
    "url": "https://support.claude.com",
-   "pages": 412
+   "pages": 429
   },
   {
    "group": "Changelogs",
@@ -58,7 +58,7 @@
    "group": "Changelogs",
    "name": "Claude apps changelog",
    "url": "https://claude.com/changelog",
-   "pages": 277
+   "pages": 363
   },
   {
    "group": "Changelogs",
@@ -78,7 +78,7 @@
    "group": "Changelogs",
    "name": "Claude Code GitHub Action releases",
    "url": "https://github.com/anthropics/claude-code-action",
-   "pages": 363,
+   "pages": 365,
    "note": "release names only"
   },
   {
@@ -97,8 +97,7 @@
    "group": "Guidance",
    "name": "claude.dev",
    "url": "https://claude.dev",
-   "pages": 25,
-   "pages_label": "about 25",
+   "pages": 28,
    "note": "needs the environment to allow it"
   },
   {
@@ -111,32 +110,31 @@
    "group": "Guidance",
    "name": "Claude blog",
    "url": "https://claude.com/blog",
-   "pages": 302
+   "pages": 323
   },
   {
    "group": "Guidance",
    "name": "Claude guides and best practices",
    "url": "https://claude.com/resources/guides",
-   "pages": 155
+   "pages": 158
   },
   {
    "group": "Guidance",
    "name": "Anthropic news and model pages",
    "url": "https://www.anthropic.com/news",
-   "pages": 290
+   "pages": 294
   },
   {
    "group": "Guidance",
    "name": "Claude cookbook",
    "url": "https://platform.claude.com/cookbook",
-   "pages": 100
+   "pages": 102
   },
   {
    "group": "Guidance",
    "name": "Claude Academy (English: building courses, tutorials, products)",
    "url": "https://academy.claude.com",
    "pages": 390,
-   "pages_label": "about 390",
    "note": "needs the environment to allow it"
   },
   {
@@ -150,11 +148,101 @@
    "group": "Talks",
    "name": "Webinars (titles only)",
    "url": "https://claude.com/resources/webinars",
-   "pages": 127,
+   "pages": 134,
    "note": "titles only"
   }
  ],
  "weeks": [
+  {
+   "date": "2026-12-18",
+   "first_pass": "First pass: done (2,789 of 2,789 pages studied). This run (started by hand): 1,423 pages were new or changed; 462 were studied in 60 batches and 738 changed pages wait in the queue.",
+   "read": {
+    "direct": 3589,
+    "firecrawl": 0,
+    "not_read": 0
+   },
+   "groups": [],
+   "retirements": [],
+   "repeated": [],
+   "not_read": [],
+   "checks": [
+    {
+     "check": "Pages read today carry today's time and how they were read",
+     "result": "ok",
+     "note": "3,589 pages by plain download on 18 December 2026, 0 by Firecrawl, 0 not read; 210 new, 1,213 changed, 3 removed, 23 new changelog sections."
+    },
+    {
+     "check": "Every page in this run's batches was studied or listed for next run",
+     "result": "ok",
+     "note": "462 pages studied in 60 batches (batches holding a new page or section); 738 changed pages left in the queue (watch/work/latest/not-studied.json). Batch 127 and 223 replied late but did write their answers."
+    },
+    {
+     "check": "Every source's index was read",
+     "result": "ok",
+     "note": "No index failed."
+    },
+    {
+     "check": "Page count per source within 20% of last time",
+     "result": "ok",
+     "note": "Claude Code docs 229 (was 227), platform docs 505 (421, +20%, new Enterprise Frontier Safeguards and Usage API pages), app docs 266 (219, +21%, new Desktop third-party pages), help center 429, apps changelog 363 (319), Action releases 365. Two sources just over 20%, explained by new documentation sections."
+    },
+    {
+     "check": "Copies fresh",
+     "result": "flag",
+     "note": "Copier and outcomes count requested. rahat-app copy checked 16 December and clean. mac/CLAUDE.md was last checked 8 December, 10 days ago, more than the 8 days RUN.md allows; the Mac helper may be off (or the file simply did not change)."
+    },
+    {
+     "check": "No file-left-out",
+     "result": "ok",
+     "note": "mac and rahat-app check files both say clean, nothing left out."
+    },
+    {
+     "check": "No product-feature items, no 'no' re-asked, no rule file changed",
+     "result": "ok",
+     "note": "417 flagged items compared. Retirements touching us: none (Opus 4.5 retires 22 January 2027 and Sonnet 4.6 left the model list on 17 December; our model rule names only the 5.x models). No rule file changed."
+    },
+    {
+     "check": "Repeated rules across project copies",
+     "result": "none",
+     "note": "Only rahat-app and mac/CLAUDE.md exist; nothing sits in both and not in the master."
+    },
+    {
+     "check": "Noise warning",
+     "result": "note",
+     "note": "Again about 1,200 blog, help and docs pages read as changed (footer article lists). Only batches holding a new page or section were studied, saving about 215 helper runs. The collect.py footer fix still waits for a yes. Two helpers also made a stray add_repo call with placeholder names; it failed and attached nothing."
+    },
+    {
+     "check": "Last week's items",
+     "result": "note",
+     "note": "No answers to the 12 December items 1 to 4 are recorded in watch/answers.md yet; they are not repeated here."
+    }
+   ],
+   "items": [
+    {
+     "n": 1,
+     "title": "/code-review now hides bugs that were already there, unless told otherwise",
+     "anthropic": "From Claude Code 2.1.352, /code-review on Opus 5.5 and Fable below max effort hides minor findings unless --include-nits or --include-pre-existing is passed.",
+     "link": "https://code.claude.com/docs/en/changelog",
+     "page_date": "2026-12-17 (version 2.1.352)",
+     "today": "code-review.md line 44 makes a pre-existing bug one of the three things a reviewer reports; working-rules.md line 76 and code-review.md lines 22 and 26 run plain `/code-review high`, so that third kind would now be left out.",
+     "change": "In working-rules.md line 76 and code-review.md lines 22 and 26 write `/code-review high --include-pre-existing` (never --include-nits, since line 44 says no nits).",
+     "why": "Keeps the builder's own check finding the same three kinds of problem the written review rule asks for; otherwise a bug on a line the change touches could slip past the first check.",
+     "recommend": "yes"
+    },
+    {
+     "n": 2,
+     "title": "Changing effort in the middle of a session no longer wastes the saved context on Opus 5.5",
+     "anthropic": "For newer models like Opus 5.5 and Fable 5.1, you can now change effort levels during your sessions without resetting your cache.",
+     "link": "https://claude.com/resources/articles/claude-opus-5-5-built-for-coding-sessions-that-use-more-context",
+     "page_date": "no date shown",
+     "today": "working-rules.md line 45: never switch model or effort inside a running session, because a switch can throw away the cached context.",
+     "change": "Line 45 becomes: 'Never switch model inside a running session; on Opus 5.5 and Fable 5.2 effort may change midway, which keeps the cache. A different model means a fresh session with a short written hand-over.' (Anthropic's page names Fable 5.1; Fable 5.2 is our assumption, so say Opus 5.5 only if you prefer.)",
+     "why": "Lets a session go up to high for one hard step and back down without a hand-over, saving time and tokens; the model-switch half of the rule stays as it is.",
+     "recommend": "yes"
+    }
+   ],
+   "answer_note": "Answer in this run's session, like: 1 yes, 2 no."
+  },
   {
    "date": "2026-12-12",
    "first_pass": "First pass: done (2,789 of 2,789 pages studied). This week: 1,494 pages were new or changed; 438 were studied and 762 changed pages wait in the queue.",
