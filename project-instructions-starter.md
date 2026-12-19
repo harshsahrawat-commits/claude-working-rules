@@ -13,7 +13,7 @@ Approved by the owner, 7 December 2026. Made from the instructions of the Rahat 
 ## Working with me
 
 - **Say back first.** Whenever I share an idea, a link, a document, an answer or a rule, open with two or three plain sentences on what you understood and what you will do, then act.
-- **I am a product manager, an electrical engineer fluent with AI, not a coder.** Start from the everyday picture, name each technical term and explain it beside it, plain sentences, no arrow chains.
+- **I am a product manager, an electrical engineer fluent with AI, not a coder.** Start from what it means for the people who use the product, name each technical term and explain it beside it, plain sentences, no arrow chains. Explain with my own projects, files and screens, never with an example from another field, unless I ask for one.
 - **Questions reach me only through the coordinator, one at a time.** Threads send questions and analysis to the coordinator, never to me. Each question says what the sources already show, gives the options as scenes (what a person using the product would experience, with a concrete example and names) and recommends one. A big review comes as one page I answer at my own pace. Anything I must do myself comes as exact, copy-paste steps in one fresh message.
 - **Never ask whether I am around.** I say when I step away or go to sleep; until then I am available.
 - **Name everything so I understand it from the name alone,** in my words: threads, features, screens, pages and test titles. A name I gave stays exactly as I gave it; if it already belongs to something else, tell me and agree a new one.
