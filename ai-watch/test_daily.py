@@ -48,11 +48,12 @@ class Queue(unittest.TestCase):
         put(os.path.join(self.data, "links", "2026-12-21", name, "link.json"),
             {"link": "https://www.anthropic.com/x", "state": state})
 
-    def run_on(self, day, stamp, items, read, caps=None, costs=None, ends=None):
+    def run_on(self, day, stamp, items, read, caps=None, costs=None, ends=None, finished=True):
         folder = os.path.join(self.data, "days", day, "watch", stamp)
         put(os.path.join(folder, "started.json"), {"day": day, "items": items, "links": [],
                                                    "caps": caps or {"reader": 100, "judge": 300, "second": 100}})
-        put(os.path.join(folder, "result.json"), {"reader_read": read, "costs": costs or {}, "ends": ends or {}})
+        put(os.path.join(folder, "result.json"), {"reader_read": read, "finished": finished, "costs": costs or {},
+                                                  "ends": ends or {}})
 
     def test_a_day_before_the_start_day_is_never_sent(self):
         self.day("2026-12-21", [10])
@@ -73,6 +74,11 @@ class Queue(unittest.TestCase):
     def test_items_of_a_run_whose_reader_failed_come_again(self):
         self.day("2026-12-22", [10])
         self.run_on("2026-12-22", "2026-12-22T020000Z", ["01"], read=False)
+        self.assertEqual(len(daily.next_part(self.data, "2026-12-22", 1000)[1]), 1)
+
+    def test_items_of_a_run_stopped_halfway_come_again(self):
+        self.day("2026-12-22", [10])
+        self.run_on("2026-12-22", "2026-12-22T020000Z", ["01"], read=True, finished=False)
         self.assertEqual(len(daily.next_part(self.data, "2026-12-22", 1000)[1]), 1)
 
     def test_a_heavy_day_is_read_in_parts(self):
@@ -211,6 +217,7 @@ class RunPart(unittest.TestCase):
 
     def test_the_three_roles_run_in_order_each_with_only_its_material(self):
         result = self.go()
+        self.assertTrue(result["finished"])
         self.assertEqual(self.ran, [("reader", ["day"]), ("judge", ["day", "findings", "places"]),
                                     ("second", ["day", "places", "records"])])
         self.assertEqual(result["costs"], {"reader": 10, "judge": 10, "second": 10})
@@ -238,16 +245,18 @@ class RunPart(unittest.TestCase):
     def test_a_record_in_a_file_named_after_another_finding_is_not_carried(self):
         self.writes["judge"] = {"record-F01.json": self.writes["judge"]["record-F01.json"],
                                 "record-F09.json": self.writes["judge"]["record-F02.json"]}
-        result = self.go()
-        self.assertEqual(sorted(os.listdir(os.path.join(self.out, "accepted"))), ["record-F01.json"])
-        self.assertIn("1 records were in a file named after another finding", result["problems"])
+        self.go()
+        # carry.py holds a record filed under another finding's name; it must see the judge's own file name.
+        self.assertEqual(sorted(os.listdir(os.path.join(self.out, "accepted"))), ["record-F01.json", "record-F09.json"])
+        with open(os.path.join(self.out, "for-the-owner.json"), encoding="utf-8") as f:
+            self.assertEqual([x["finding"] for x in json.load(f)], ["F01", "F02"])
 
     def test_a_carry_that_stopped_is_a_problem_of_the_run(self):
         self.carry_says = {"error": "carry.py stopped, so nothing was sorted into carried, held or for threads"}
         result = self.go()
         self.assertIn(self.carry_says["error"], result["problems"])
 
-    def test_what_the_reader_read_is_kept_when_a_later_step_stops(self):
+    def test_a_run_that_stops_halfway_keeps_its_spending_and_is_not_finished(self):
         def broken(*args):
             raise RuntimeError("a later step broke")
         sys.modules["checks"] = StubChecks()
@@ -263,7 +272,8 @@ class RunPart(unittest.TestCase):
         with open(os.path.join(self.out, "result.json"), encoding="utf-8") as f:
             saved = json.load(f)
         self.assertTrue(saved["reader_read"])
-        self.assertEqual(saved["costs"]["reader"], 5)
+        self.assertFalse(saved["finished"])
+        self.assertEqual(saved["costs"], {"reader": 5, "judge": 5, "second": 5})
 
     def test_the_owners_lines_carry_the_second_readers_word(self):
         self.go()

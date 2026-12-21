@@ -134,10 +134,11 @@ def runs_of(day_dir):
 
 
 def items_read(day_dir):
-    """The items of a day that a reader has read: sent to a reader whose findings checks.py could read."""
+    """The items of a day that are done: read by a reader whose findings checks.py could read, in a run that
+    went to its end. A run stopped halfway (cancelled, out of time) leaves its items for the next run."""
     done = set()
     for _, started, result in runs_of(day_dir):
-        if isinstance(result, dict) and result.get("reader_read"):
+        if isinstance(result, dict) and result.get("reader_read") and result.get("finished"):
             done.update(i for i in started.get("items", []) if isinstance(i, str))
     return done
 
@@ -264,12 +265,22 @@ def accepted_only(listed, check, key):
 def run_part(ctx, run_role, result=None):
     """Run the three roles on the part in ctx["part"]. `run_role(entry, folder, out_dir)` runs one session on
     the folder's content and returns its facts (files in out_dir/outputs). Fills and returns `result`, and
-    writes it to out/result.json after every session, so that a run that stops later keeps what was read."""
+    writes it to out/result.json before and after every session, so that what a run spent is known even when
+    it stops. Its items count as read only when it went to its end (`finished`)."""
     checks, carry = _module("checks"), ctx["carry"]
     part, out, entries = ctx["part"], ctx["out"], {e["role"]: e for e in ctx["entries"]}
     if result is None:
         result = {}
-    result.update({"costs": {}, "ends": {}, "counts": {}, "problems": [], "reader_read": False})
+    result.update({"costs": {}, "ends": {}, "counts": {}, "problems": [], "reader_read": False, "finished": False})
+    try:
+        _run_roles(ctx, run_role, result, checks, carry, part, out, entries)
+        result["finished"] = True        # only now do the part's items count as read (items_read)
+    finally:
+        _dump(os.path.join(out, "result.json"), result)
+    return result
+
+
+def _run_roles(ctx, run_role, result, checks, carry, part, out, entries):
 
     def session(role, folder):
         result["ends"][role] = "starting"        # counted against the month's cap from here on
@@ -305,12 +316,7 @@ def run_part(ctx, run_role, result=None):
     records, filing = checks.join_record_files(docs, judge_findings)
     check = checks.check_records(records, judge_findings, snap)
     _dump(os.path.join(out, "judge", "checked.json"), dict(check, filing=filing))
-    # A record not in the file named after its finding is not carried (carry.py's rule): it is dropped here,
-    # because the accepted records are written again below, each under its own finding's name.
-    misfiled = {p["id"] for p in filing if p.get("id")}
-    if misfiled:
-        result["problems"].append(f"{len(misfiled)} records were in a file named after another finding")
-    records = [r for r in accepted_only(records, check, "finding") if r.get("finding") not in misfiled]
+    records = accepted_only(records, check, "finding")
     result["counts"]["records"] = [len(records), len(findings)]
     if not records:
         result["problems"].append("no record of the judge held")
@@ -328,9 +334,12 @@ def run_part(ctx, run_role, result=None):
     for r in records:
         result["outcomes"][r["outcome"]] = result["outcomes"].get(r["outcome"], 0) + 1
     # carry.py decides by its fixed rules; with carry_write false it changes nothing.
+    # Each accepted record keeps the name of the file the judge wrote it in, so that carry.py sees a record
+    # filed under another finding's name and holds it with that reason.
     accepted_dir = os.path.join(out, "accepted")
-    for r in records:
-        _dump(os.path.join(accepted_dir, f"record-{r['finding']}.json"), r)
+    for name, doc in docs.items():
+        if any(doc is r for r in records):
+            _dump(os.path.join(accepted_dir, name), doc)
     _dump(os.path.join(out, "accepted-findings.json"), judge_findings)
     _dump(os.path.join(out, "accepted-verdicts.json"), {"verdicts": verdicts})
     report = carry(part, os.path.join(out, "accepted-findings.json"), accepted_dir,
@@ -494,7 +503,7 @@ def main(argv=None):
     except Exception as error:      # what was read so far is kept; the stop is said in the problem report
         result.setdefault("problems", []).append(f"the run stopped ({type(error).__name__})")
         result.setdefault("costs", {}), result.setdefault("ends", {}), result.setdefault("reader_read", False)
-    if result["reader_read"]:
+    if result.get("reader_read") and result.get("finished"):
         for name, link in links:
             if isinstance(link, dict):
                 _dump(os.path.join(args.data, "links", name, "link.json"),
