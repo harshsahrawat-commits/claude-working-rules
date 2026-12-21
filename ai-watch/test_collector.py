@@ -229,10 +229,10 @@ class Days(unittest.TestCase):
         for name, raw in self.resources.items():
             self.site[SITE + name] = raw
 
-    def day(self, only=None):
+    def day(self, only=None, sources=None):
         self.n += 1
         self.root = os.path.join(self.tmp.name, f"day-{self.n}")
-        return collect.run(SOURCES, self.pages, os.path.join(self.root, "day"), f"2026-12-{20 + self.n}",
+        return collect.run(sources or SOURCES, self.pages, os.path.join(self.root, "day"), f"2026-12-{20 + self.n}",
                            lambda url, limit: self.site.get(url), only)
 
     def item(self, index, n=0):
@@ -247,6 +247,12 @@ class Days(unittest.TestCase):
         kept = collect.read_pages(self.pages, "S6")
         self.assertEqual(kept[DOCS + "hooks"]["title"], "Hooks")
         self.assertIn("A hook runs a command.", kept[DOCS + "hooks"]["text"])
+
+    def test_a_links_first_run_and_a_day_with_no_change_list_no_page_as_kept_unsent(self):
+        first = self.day()
+        self.assertEqual(first["kept_unsent"], [])
+        self.assertEqual({line["kept_unsent"] for line in first["links"].values()}, {0})
+        self.assertEqual(self.day()["kept_unsent"], [])
 
     def test_a_day_with_no_change_sends_nothing(self):
         self.day()
@@ -529,9 +535,16 @@ class Days(unittest.TestCase):
         index = self.day()
         self.assertEqual(index["items"], [])
         self.assertIn("It was there all along.", collect.read_pages(self.pages, "S8")[SITE + "resources/guide-two"]["text"])
+        # It was kept without being sent, and that is said: counted on the link's line, listed in the private index.
+        self.assertEqual(index["links"]["S8"]["kept_unsent"], 1)
+        self.assertEqual(index["kept_unsent"], [{"link": "S8", "url": SITE + "resources/guide-two", "why": collect.LATE}])
+        lines = "\n".join(collect.public_lines(index))
+        self.assertIn("links S8: 2 pages read, 0 new, 0 changed, 0 not read, 0 no longer listed, 1 kept without being sent", lines)
+        self.assertNotIn("example.com", lines)
         self.site[SITE + "resources/guide-two"] = resource_page("Guide two", ["An old page.", "It was there all along.", "This line is new."])
         index = self.day()                                        # from then on it is compared like any page
         self.assertEqual([i["change"] for i in index["items"]], ["changed page"])
+        self.assertEqual((index["links"]["S8"]["kept_unsent"], index["kept_unsent"]), (0, []))
 
     def test_a_changelog_entry_that_gets_one_of_the_owners_labels_later_is_sent_whole(self):
         self.day()
@@ -549,7 +562,7 @@ class Days(unittest.TestCase):
         self.assertEqual(self.day()["items"], [])
 
     def test_a_changelog_entry_whose_label_is_missing_for_a_day_is_not_sent_again_when_the_label_is_back(self):
-        # Many entries share a label, so the line that shows the label on an entry's page is known text.
+        # Another entry goes on showing the label, so it is this entry's label that is missing and not the link's.
         self.entries["pins"] = entry_page("Pin a session", "Dec 7, 2026", ["product=the-tool"], ["Pins keep a session."])
         self.put_site()
         self.day()                                                # kept under one of the owner's labels: it is old
@@ -567,21 +580,154 @@ class Days(unittest.TestCase):
         self.assertEqual([(i["url"], i["change"]) for i in index["items"]], [(SITE + "changelog/lock-effort", "changed page")])
         self.assertNotIn("Admins can lock it.", self.item(index))
 
-    def test_an_edit_to_a_changelog_entry_reaches_the_reader_also_on_a_day_its_label_is_missing(self):
+    def test_an_edit_made_to_a_changelog_entry_while_its_label_was_missing_reaches_the_reader_when_the_label_is_back(self):
         self.entries["pins"] = entry_page("Pin a session", "Dec 7, 2026", ["product=the-tool"], ["Pins keep a session."])
         self.put_site()
         self.day()
         self.entries["lock-effort"] = entry_page("Lock the effort level", "Dec 8, 2026", [],
                                                  ["Admins can lock it.", "From January the lock is on by default."])
         self.put_site()
-        index = self.day()                                        # once under an owner's label, followed for good
-        self.assertEqual([(i["url"], i["change"]) for i in index["items"]], [(SITE + "changelog/lock-effort", "changed page")])
-        self.assertIn("From January the lock is on by default.", self.item(index))
-        self.assertNotIn("Admins can lock it.", self.item(index))
+        self.assertEqual(self.day()["items"], [])                 # under none of the owner's labels today: not followed,
+        kept = collect.read_pages(self.pages, "changelog")[SITE + "changelog/lock-effort"]
+        self.assertNotIn("From January", kept["text"])            # and left as it was kept, so the edit is not lost
         self.entries["lock-effort"] = entry_page("Lock the effort level", "Dec 8, 2026", ["product=the-tool"],
                                                  ["Admins can lock it.", "From January the lock is on by default."])
         self.put_site()
-        self.assertEqual(self.day()["items"], [])                 # the label is back, and nothing is sent twice
+        index = self.day()                                        # the label is back, and the edit is seen now
+        self.assertEqual([(i["url"], i["change"]) for i in index["items"]], [(SITE + "changelog/lock-effort", "changed page")])
+        self.assertIn("From January the lock is on by default.", self.item(index))
+        self.assertNotIn("Admins can lock it.", self.item(index))
+        self.assertEqual(self.day()["items"], [])                 # and nothing is sent twice
+
+    def test_a_changelog_entry_that_left_the_owners_labels_is_not_followed_and_is_compared_with_its_kept_text_if_it_returns(self):
+        self.entries["pins"] = entry_page("Pin a session", "Dec 7, 2026", ["product=the-tool"], ["Pins keep a session."])
+        self.put_site()
+        self.day()
+        self.entries["lock-effort"] = entry_page("Lock the effort level", "Dec 8, 2026", ["product=other-tool"], ["Admins can lock it."])
+        self.put_site()
+        self.assertEqual(self.day()["items"], [])                 # it moved to a product the owner does not follow
+        self.entries["lock-effort"] = entry_page("Lock the effort level", "Dec 8, 2026", ["product=other-tool"],
+                                                 ["Admins can lock it.", "The other tool locks it too."])
+        self.put_site()
+        self.assertEqual(self.day()["items"], [])                 # an edit made there is not the owner's to read,
+        self.assertEqual(self.day()["items"], [])                 # on no later day either
+        self.entries["lock-effort"] = entry_page("Lock the effort level", "Dec 8, 2026", ["product=the-tool"],
+                                                 ["Admins can lock it.", "The other tool locks it too."])
+        self.put_site()
+        index = self.day()                                        # back under the owner's label: what changed since, not the entry whole
+        self.assertEqual([(i["url"], i["change"]) for i in index["items"]], [(SITE + "changelog/lock-effort", "changed page")])
+        self.assertIn("The other tool locks it too.", self.item(index))
+        self.assertNotIn("Admins can lock it.", self.item(index))
+
+    def test_a_changelog_entry_is_not_followed_while_its_link_is_off_the_owners_reading_list(self):
+        self.entries["pins"] = entry_page("Pin a session", "Dec 7, 2026", ["account=individual"], ["Pins keep a session."])
+        self.put_site()
+        self.day()
+        fewer = dict(SOURCES, sources=[s for s in SOURCES["sources"] if s["id"] != "S2"])
+        self.entries["pins"] = entry_page("Pin a session", "Dec 7, 2026", ["account=individual"],
+                                          ["Pins keep a session.", "Pins now last a week."])
+        self.put_site()
+        index = self.day(sources=fewer)                           # the owner took the link off the list
+        self.assertEqual(index["items"], [])
+        self.assertEqual(collect.problem_report(index, None), ("Problem report: none", False))
+        index = self.day()                                        # and put it back: what changed since is sent, not the entry whole
+        self.assertEqual([(i["url"], i["change"]) for i in index["items"]], [(SITE + "changelog/pins", "changed page")])
+        self.assertIn("Pins now last a week.", self.item(index))
+        self.assertNotIn("Pins keep a session.", self.item(index))
+
+    def test_when_no_entry_shows_the_label_of_one_of_the_owners_links_the_others_are_compared_and_that_link_is_reported(self):
+        self.entries["pins"] = entry_page("Pin a session", "Dec 7, 2026", ["product=the-tool"], ["Pins keep a session."])
+        self.entries["desk"] = entry_page("A desk for one", "Dec 5, 2026", ["account=individual"], ["The desk is yours."])
+        self.put_site()
+        first = self.day()
+        self.assertNotIn("label_not_seen", first["links"]["changelog"])
+        # The site renames the product: every entry of it now shows a label the reading list does not name.
+        self.entries["lock-effort"] = entry_page("Lock the effort level", "Dec 8, 2026", ["product=tool-two"], ["Admins can lock it."])
+        self.entries["pins"] = entry_page("Pin a session", "Dec 7, 2026", ["product=tool-two"], ["Pins keep a session."])
+        self.entries["chairs"] = entry_page("A chair for one", "Dec 22, 2026", ["account=individual"], ["The chair is yours."])
+        self.put_site()
+        index = self.day()
+        self.assertEqual([(i["url"], i["change"]) for i in index["items"]], [(SITE + "changelog/chairs", "new page")])
+        self.assertEqual(index["links"]["changelog"]["label_not_seen"], ["S1"])
+        line, twice = collect.problem_report(index, first)
+        self.assertEqual(line, "Problem report: links S1: no changelog entry showed its label today, where entries kept do. "
+                               "Nothing new reaches the reader under such a link until the reading list names the label the site shows.")
+        self.assertFalse(twice)
+        self.assertNotIn("example.com", line + "\n".join(collect.public_lines(index)))
+        again = self.day()                                        # the same on the next morning is not chance
+        line, twice = collect.problem_report(again, index)
+        self.assertTrue(twice)
+        self.assertTrue(line.endswith("No entry under its label on two days running: links S1."))
+
+    def test_an_edit_to_a_changelog_entry_under_none_of_the_owners_labels_is_kept_so_its_words_are_not_new_elsewhere(self):
+        self.day()
+        self.entries["sheets"] = entry_page("Sheets for everyone", "Dec 9, 2026", ["product=other-tool"],
+                                            ["Sheets are here.", "Sheets can be shared by a link."])
+        self.put_site()
+        self.assertEqual(self.day()["items"], [])                 # not the owner's to read, and kept all the same
+        self.assertIn("shared by a link", collect.read_pages(self.pages, "changelog")[SITE + "changelog/sheets"]["text"])
+        self.entries["lock-effort"] = entry_page("Lock the effort level", "Dec 8, 2026", ["product=the-tool"],
+                                                 ["Admins can lock it.", "Sheets can be shared by a link."])
+        self.put_site()
+        self.assertEqual(self.day()["items"], [])                 # the same words on an entry of the owner's are known text
+
+    def test_a_changelog_entry_first_read_late_is_listed_as_kept_unsent_only_under_one_of_the_owners_labels(self):
+        self.entries["pins"] = entry_page("Pin a session", "Dec 7, 2026", ["product=the-tool"], ["Pins keep a session."])
+        self.put_site()
+        late = {name: self.site.pop(SITE + "changelog/" + name) for name in ("lock-effort", "sheets")}
+        self.day()                                                # two entries are listed and do not open on the first run
+        for name, raw in late.items():
+            self.site[SITE + "changelog/" + name] = raw
+        index = self.day()                                        # both are old and kept; only the owner's is the reader's to miss
+        self.assertEqual(index["items"], [])
+        self.assertEqual(index["kept_unsent"], [{"link": "changelog", "url": SITE + "changelog/lock-effort", "why": collect.LATE}])
+        self.assertIn("Sheets are here.", collect.read_pages(self.pages, "changelog")[SITE + "changelog/sheets"]["text"])
+
+    def test_a_changelog_entry_that_keeps_one_of_the_owners_labels_is_followed_and_a_new_label_on_it_is_a_change(self):
+        self.entries["desk"] = entry_page("A desk for one", "Dec 5, 2026", ["product=the-tool", "account=team"], ["The desk is yours."])
+        self.put_site()
+        self.day()
+        self.entries["desk"] = entry_page("A desk for one", "Dec 5, 2026", ["product=the-tool", "account=team", "account=individual"],
+                                          ["The desk is yours."])
+        self.put_site()
+        index = self.day()                                        # the line that shows an entry's labels is text of the page
+        self.assertEqual([(i["url"], i["change"]) for i in index["items"]], [(SITE + "changelog/desk", "changed page")])
+        self.assertIn("the-tool team individual", self.item(index))
+        self.assertNotIn("The desk is yours.", self.item(index))
+
+    def test_a_label_whose_entries_could_not_be_opened_today_is_not_reported_as_not_seen(self):
+        self.entries["desk"] = entry_page("A desk for one", "Dec 5, 2026", ["account=individual"], ["The desk is yours."])
+        self.put_site()
+        self.day()
+        del self.site[SITE + "changelog/lock-effort"]             # the one entry under that label does not open today
+        index = self.day()
+        self.assertNotIn("label_not_seen", index["links"]["changelog"])
+        self.assertEqual(collect.problem_report(index, None), ("Problem report: none", False))
+
+    def test_once_the_reading_list_names_a_renamed_label_no_entry_is_sent_whole_and_what_came_meanwhile_is_listed_as_kept_unsent(self):
+        self.entries["pins"] = entry_page("Pin a session", "Dec 7, 2026", ["product=the-tool"], ["Pins keep a session."])
+        self.entries["desk"] = entry_page("A desk for one", "Dec 5, 2026", ["account=individual"], ["The desk is yours."])
+        self.put_site()
+        self.day()
+        self.entries["lock-effort"] = entry_page("Lock the effort level", "Dec 8, 2026", ["product=tool-two"], ["Admins can lock it."])
+        self.entries["pins"] = entry_page("Pin a session", "Dec 7, 2026", ["product=tool-two"], ["Pins keep a session."])
+        self.entries["goals"] = entry_page("Set a goal", "Dec 22, 2026", ["product=tool-two"], ["Run the goal command."])
+        self.put_site()
+        self.assertEqual(self.day()["items"], [])                 # the entry that is new today is under no label of the list
+        renamed = dict(SOURCES, sources=[dict(s, label="product=tool-two") if s["id"] == "S1" else s for s in SOURCES["sources"]])
+        index = self.day(sources=renamed)
+        # The two old entries are compared with their kept text (the new label's line is known from the entry
+        # kept the day before), so nothing goes whole; the entry that came meanwhile is old to the watch now,
+        # and is listed so that it is not lost without a word.
+        self.assertEqual(index["items"], [])
+        self.assertNotIn("label_not_seen", index["links"]["changelog"])
+        self.assertEqual(index["links"]["changelog"]["kept_unsent"], 1)
+        self.assertEqual(index["kept_unsent"], [{"link": "changelog", "url": SITE + "changelog/goals", "why": collect.NEW_LABEL}])
+        self.entries["boards"] = entry_page("Boards", "Dec 24, 2026", ["product=tool-two"], ["Boards hold cards."])
+        self.put_site()
+        index = self.day(sources=renamed)                         # and the link is followed again
+        self.assertEqual([(i["url"], i["change"]) for i in index["items"]], [(SITE + "changelog/boards", "new page")])
+        self.assertEqual(index["kept_unsent"], [])
 
     def test_a_changelog_whose_entries_show_none_of_the_owners_labels_one_morning_is_left_alone_and_reported(self):
         self.day()
@@ -600,7 +746,7 @@ class Days(unittest.TestCase):
         index = self.day()                                        # the labels are back: only the new entry is sent
         self.assertEqual([(i["url"], i["change"]) for i in index["items"]], [(SITE + "changelog/goals", "new page")])
 
-    def test_a_changelog_entry_whose_label_comes_back_is_never_sent_whole_again(self):
+    def test_a_changelog_entry_whose_label_comes_back_is_sent_neither_whole_nor_as_the_line_that_shows_its_label(self):
         self.entries["pins"] = entry_page("Pin a session", "Dec 7, 2026", ["account=individual"], ["Pins keep a session."])
         self.put_site()
         self.day()                                                # here no other entry carries its label
@@ -610,14 +756,11 @@ class Days(unittest.TestCase):
         self.assertEqual(self.day()["items"], [])
         self.entries["lock-effort"] = with_label
         self.put_site()
-        index = self.day()                                        # the label's own line is new text; the entry is not
-        self.assertEqual([i["change"] for i in index["items"]], ["changed page"])
-        self.assertNotIn("Admins can lock it.", self.item(index))
+        self.assertEqual(self.day()["items"], [])                 # it reads as it was kept: nothing in it is new
 
     def test_a_changelog_entry_that_was_sent_is_not_sent_again_when_its_label_is_taken_off_and_put_back(self):
-        self.entries["pins"] = entry_page("Pin a session", "Dec 7, 2026", ["product=the-tool", "account=team"], ["Pins keep a session."])
-        self.entries["slides"] = entry_page("Slides for teams", "Dec 6, 2026", ["account=team"], ["Slides are here."])
-        self.put_site()                                           # both ways its labels will read are known text
+        self.entries["pins"] = entry_page("Pin a session", "Dec 7, 2026", ["product=the-tool"], ["Pins keep a session."])
+        self.put_site()                                           # (another entry goes on showing the label)
         self.day()
         self.entries["goals"] = entry_page("Set a goal", "Dec 22, 2026", ["product=the-tool", "account=team"], ["Run the goal command."])
         self.put_site()
@@ -677,6 +820,10 @@ class Days(unittest.TestCase):
         index = self.day()
         self.assertEqual(index["items"], [])
         self.assertIn("It was there all along.", collect.read_pages(self.pages, "S8")[SITE + "resources/guide-two"]["text"])
+        # The other mistake, a page that was truly written between two runs, is the cheaper one: it is kept
+        # and not sent, and it is counted and listed, so it is never lost without a word.
+        self.assertEqual(index["kept_unsent"], [{"link": "S8", "url": SITE + "resources/guide-two", "why": collect.LATE}])
+        self.assertIn("1 kept without being sent", "\n".join(collect.public_lines(index)))
 
     def test_a_page_not_opened_on_the_first_run_that_opens_empty_once_and_then_with_text_is_old_and_not_sent(self):
         old = resource_page("Guide two", ["An old page.", "It was there all along."])

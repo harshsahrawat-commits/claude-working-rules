@@ -10,7 +10,7 @@ What it keeps is in the owner's private repository, never in this one:
   pages/<link>/<page>.md   the last text of every page, one file a page
   pages/<link>/_link.json  the kept pages the link no longer lists, the pages its first run did not read, and
                            the changelog entries that have stood under one of the owner's labels
-  <day folder>/index.json  the day's items, and what was read under each link
+  <day folder>/index.json  the day's items, what was read under each link, and the pages kept without being sent
   <day folder>/items/      one file an item, in the form the reader was tested with
 
 Rules it keeps:
@@ -25,9 +25,16 @@ Rules it keeps:
   - a page the link's first run listed and did not read is old: when it first opens with text it is kept,
     not sent. One empty answer proves nothing; a page that opened with no text on two runs hides nothing
     old, so it is new on the day it is written;
-  - a changelog entry that first gets one of the owner's labels after it was kept is sent whole on that day,
-    and only then: an entry that has stood under one is followed from then on, also on a day its page
-    shows no such label, so an edit made that day is not lost and nothing goes whole twice;
+  - a changelog entry is followed while its page shows one of the owner's labels. One that first gets such a
+    label after it was kept is sent whole on that day, and only then. On a day an entry that has stood under
+    one shows none, it is left as it was kept: when the label is back it is compared with that text, so an
+    edit made meanwhile is sent then and nothing goes whole twice, and an entry that left the owner's labels
+    for good is no longer followed;
+  - when no entry read today shows the label of one of the owner's links, where the same entries kept do, the
+    other links are compared and that link is named in the problem report: the site may have renamed the label;
+  - a page that is kept without ever being sent (first read on a later day than its link's first run, or an
+    entry kept under a label that is new to the reading list) is counted on its link's line and listed in the
+    day's index, so that nothing old is lost without a word and a link's first read can take it;
   - the changelog is collected under all of the owner's labels whenever one of its links is asked for;
   - a page is fetched only over https from the site its link names, on every hop when the site sends the
     request on, and a download that broke off is not a page.
@@ -35,8 +42,9 @@ Rules it keeps:
   python3 ai-watch/collect.py --sources ai-watch/sources.json --pages <private>/pages --out <private>/days/<day>/day \\
       --day 2026-12-22 --earlier <private>/days [--only S6,S7]
 
-It prints counts only, and its last line is the run's problem report. It ends with 0 when every link was compared,
-3 when a link was not compared today, and 4 when the same link was not compared the day before either.
+It prints counts only, and its last line is the run's problem report. It ends with 0 when that report is none,
+3 when a link was not compared today or no entry showed a link's label, and 4 when the same was true of the same
+link on the day before as well.
 Tests: ai-watch/test_collector.py.
 """
 import argparse
@@ -418,6 +426,8 @@ def write_page(root, folder, url, page):
 LINK_FILE = "_link.json"
 LINK_LISTS = ("gone", "not_yet_read", "empty_once", "labelled")
 NOT_OPENED, NO_TEXT = "not opened", "no text"     # why a listed page was not read today
+LATE = "listed on its link's first run and first read today"          # why a page was kept without being sent
+NEW_LABEL = "kept under a label that is new to the owner's reading list"
 
 
 def read_link(root, folder):
@@ -431,8 +441,8 @@ def read_link(root, folder):
     that have opened with no text once. One empty answer proves nothing, so such a page is still waited for;
     when it opens with no text a second time it leaves both lists, and what is written there later is new.
     `labelled` holds the changelog entries that have at some time stood under one of the owner's labels: each
-    was sent then, or was old on the first run. From then on it is followed like any page, also on a day its
-    page shows no such label, and it never goes whole again when a label comes and goes."""
+    was sent then, or was old. Such an entry never goes whole again when a label comes and goes, and on a day
+    its page shows none of the owner's labels its kept text is left as it is."""
     try:
         with open(os.path.join(root, folder, LINK_FILE), encoding="utf-8") as f:
             doc = json.load(f)
@@ -624,14 +634,15 @@ def run(sources, pages_root, out_dir, day, get, only=None):
         for url, page in kept.items():
             known |= prints_of(page["text"], url)
 
-    report, found, sent, to_keep, links = {}, [], set(), [], []
+    report, found, sent, to_keep, links, held = {}, [], set(), [], [], []
     for folder, name, short, ids, block, is_changelog in groups:
         kept = every.get(folder, {})
         state = read_link(pages_root, folder)
         listed_before = len(set(kept) - set(state["gone"]))  # the pages the link listed when it was last compared
         today, missed, problem = gather(block, is_changelog, get)
         line = {"links": ids, "name": name, "pages_kept_before": len(kept), "pages_read": len(today),
-                "not_read": len(missed), "new": 0, "changed": 0, "no_longer_listed": 0, "first_run": False}
+                "not_read": len(missed), "new": 0, "changed": 0, "no_longer_listed": 0, "kept_unsent": 0,
+                "first_run": False}
         report[folder] = line
         if problem is None and not today:
             problem = "none of its pages could be opened" if missed else "it listed no pages"
@@ -651,16 +662,29 @@ def run(sources, pages_root, out_dir, day, get, only=None):
         empty_once = set(state["empty_once"]) & waited       # those of them that have opened with no text once
         empty_now = {u for u, why in missed.items() if why == NO_TEXT}
         labelled = set(state["labelled"])                    # changelog entries that stood under an owner's label
+        unsent = {}                                          # kept without ever being sent: {address: why}
         if is_changelog:
-            labelled |= {u for u, p in kept.items() if ours(p)}
+            # A link the reading list did not name the last time (a new link, or a label the site renamed and
+            # the list now follows) brings entries that are kept under its label already. They are old to the
+            # watch, as on a link's first run, and they are listed, because the reader never had them.
+            under_new = {u for u, p in kept.items() if ours(p)} - labelled
+            unsent.update((u, NEW_LABEL) for u in under_new)
+            labelled |= under_new
+            # Judged only by entries that were read today: one that could not be opened says nothing.
+            quiet = [s["id"] for s in watched
+                     if any(s["label"] in (kept[u].get("labels") or ()) for u in today if u in kept)
+                     and not any(s["label"] in (p.get("labels") or ()) for p in today.values())]
+            if quiet:
+                line["label_not_seen"] = quiet
         if not kept:
             line["first_run"] = True                         # its first read is a job of its own
             waited, empty_once = set(missed), empty_now
         else:
+            unsent.update((u, LATE) for u in waited & set(today) if not is_changelog or ours(today[u]))
             mine = {u: p for u, p in today.items() if u in kept or u not in waited}
-            if is_changelog:                                 # of the changelog, the entries under the owner's links,
-                mine = {u: p for u, p in mine.items() if ours(p) or u in labelled}   # and those that once were
-                for url in sorted(u for u in mine if u in kept and not ours(kept[u]) and u not in labelled):
+            if is_changelog:                                 # of the changelog, the entries under the owner's links
+                mine = {u: p for u, p in mine.items() if ours(p)}
+                for url in sorted(u for u in mine if u in kept and u not in labelled):
                     page = mine.pop(url)                     # it was kept unsent, so every word of it is known: the
                     line["new"] += 1                         # day it first gets one of the owner's labels it goes whole
                     found.append({"folder": folder, "name": name, "short": short, "url": url, "change": "new page",
@@ -678,7 +702,11 @@ def run(sources, pages_root, out_dir, day, get, only=None):
             empty_once = (empty_once | empty_now) & waited
         if is_changelog:
             labelled |= {u for u, p in today.items() if ours(p)}
+        line["kept_unsent"] = len(unsent)
+        held.extend({"link": folder, "url": u, "why": unsent[u]} for u in sorted(unsent))
         for url, page in today.items():
+            if is_changelog and url in kept and url in labelled and not ours(page):
+                continue                                     # under none of the owner's labels today: left as it was
             if kept.get(url) is None or kept[url]["text"] != page["text"] or kept[url].get("labels") != page.get("labels") \
                     or kept[url].get("date", "") != (page.get("date") or "") or kept[url]["title"] != page["title"]:
                 to_keep.append((folder, url, page))
@@ -704,7 +732,7 @@ def run(sources, pages_root, out_dir, day, get, only=None):
         items.append({"item": number, "file": "day/" + file, "source": f["name"], "url": f["url"],
                       "title": f["page"]["title"], "page_date": date, "change": f["change"],
                       "characters": len(f["text"])})
-    index = {"day": day, "items": items, "links": report}
+    index = {"day": day, "items": items, "links": report, "kept_unsent": held}
     with open(os.path.join(out_dir, "index.json"), "w", encoding="utf-8") as out:
         json.dump(index, out, indent=1, ensure_ascii=False)
         out.write("\n")
@@ -725,8 +753,9 @@ def public_lines(index):
         elif line["first_run"]:
             out.append(f"{who}: first run, {line['pages_read']} pages kept, {line['not_read']} not read; nothing sent to the reader")
         else:
+            unsent = f", {line['kept_unsent']} kept without being sent" if line.get("kept_unsent") else ""
             out.append(f"{who}: {line['pages_read']} pages read, {line['new']} new, {line['changed']} changed, "
-                       f"{line['not_read']} not read, {line['no_longer_listed']} no longer listed")
+                       f"{line['not_read']} not read, {line['no_longer_listed']} no longer listed{unsent}")
     size = sum(i["characters"] for i in index["items"])
     out.append(f"collected: {len(index['items'])} items for the reader, {size} characters")
     return out
@@ -749,20 +778,34 @@ def last_index(days_root, day):
 
 
 def problem_report(index, before):
-    """The run's last line, and whether a link went uncompared on two collected days running.
+    """The run's last line, and whether the same went wrong for the same link on two collected days running.
 
     A link that could not be compared once is said and compared again the next day: a site is sometimes down.
-    The same link on the day before as well is not chance, so the run then fails where it is seen."""
+    So is a link whose label no changelog entry showed. The same link on the day before as well is not chance,
+    so the run then fails where it is seen."""
+    def unseen(doc):
+        return {i for line in doc.values() if isinstance(line, dict) for i in line.get("label_not_seen") or ()}
+
     today = {folder: line for folder, line in index["links"].items() if line.get("problem")}
-    if not today:
+    quiet = sorted(unseen(index["links"]))
+    if not today and not quiet:
         return "Problem report: none", False
     earlier = (before or {}).get("links", {})
     again = [folder for folder in today if isinstance(earlier.get(folder), dict) and earlier[folder].get("problem")]
-    said = "; ".join(f"links {', '.join(line['links'])}: not compared, {line['problem']}" for line in today.values())
-    line = f"Problem report: {said}. Their kept pages are untouched, and they are compared again on the next run."
+    quiet_again = sorted(set(quiet) & unseen(earlier))
+    parts = []
+    if today:
+        said = "; ".join(f"links {', '.join(line['links'])}: not compared, {line['problem']}" for line in today.values())
+        parts.append(f"{said}. Their kept pages are untouched, and they are compared again on the next run.")
+    if quiet:
+        said = "; ".join(f"links {i}: no changelog entry showed its label today, where entries kept do" for i in quiet)
+        parts.append(f"{said}. Nothing new reaches the reader under such a link until the reading list names the "
+                     "label the site shows.")
     if again:
-        line += " Not compared on two days running: links " + ", ".join(i for f in again for i in today[f]["links"]) + "."
-    return line, bool(again)
+        parts.append("Not compared on two days running: links " + ", ".join(i for f in again for i in today[f]["links"]) + ".")
+    if quiet_again:
+        parts.append("No entry under its label on two days running: links " + ", ".join(quiet_again) + ".")
+    return "Problem report: " + " ".join(parts), bool(again or quiet_again)
 
 
 def main(argv=None):
@@ -793,8 +836,8 @@ def main(argv=None):
     report, twice = problem_report(index, last_index(args.earlier, args.day))
     print(report)
     if twice:
-        return 4                                             # a link was not compared on two days running
-    return 3 if report != "Problem report: none" else 0      # 3: collected, and a link was not compared today
+        return 4                                             # the same link, on two days running
+    return 3 if report != "Problem report: none" else 0      # 3: collected, and the report names a link
 
 
 if __name__ == "__main__":
