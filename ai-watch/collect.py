@@ -8,7 +8,9 @@ those items and nothing else, so a day on which nothing changed costs nothing.
 What it keeps is in the owner's private repository, never in this one:
 
   pages/<link>/<page>.md   the last text of every page, one file a page
-  <day folder>/index.json  the day's items, and what was read under each link
+  pages/<link>/_link.json  the kept pages the link no longer lists, the pages its first run did not read, and
+                           the changelog entries that have stood under one of the owner's labels
+  <day folder>/index.json  the day's items, what was read under each link, and the pages kept without being sent
   <day folder>/items/      one file an item, in the form the reader was tested with
 
 Rules it keeps:
@@ -17,14 +19,32 @@ Rules it keeps:
   - text that already stood, word for word, on any page the watch follows is not new;
   - one changed row of a table comes with the table's header, never with the whole table;
   - a page that could not be opened today is left as it was: it is not gone, and it is not new tomorrow;
-  - a link that suddenly lists far fewer pages than it did is left alone for the day and reported;
-  - a page is fetched only from the site its link names.
+  - a link that suddenly lists far fewer pages than it did is left alone for the day and reported, and so is
+    the changelog on a day when none of its entries shows one of the owner's labels;
+  - a page that only moved to another address says nothing new, and its old address stops counting;
+  - a page the link's first run listed and did not read is old: when it first opens with text it is kept,
+    not sent. One empty answer proves nothing; a page that opened with no text on two runs hides nothing
+    old, so it is new on the day it is written;
+  - a changelog entry is followed while its page shows one of the owner's labels. One that first gets such a
+    label after it was kept is sent whole on that day, and only then. On a day an entry that has stood under
+    one shows none, it is left as it was kept: when the label is back it is compared with that text, so an
+    edit made meanwhile is sent then and nothing goes whole twice, and an entry that left the owner's labels
+    for good is no longer followed;
+  - when no entry read today shows the label of one of the owner's links, where the same entries kept do, the
+    other links are compared and that link is named in the problem report: the site may have renamed the label;
+  - a page that is kept without ever being sent (first read on a later day than its link's first run, or an
+    entry kept under a label that is new to the reading list) is counted on its link's line and listed in the
+    day's index, so that nothing old is lost without a word and a link's first read can take it;
+  - the changelog is collected under all of the owner's labels whenever one of its links is asked for;
+  - a page is fetched only over https from the site its link names, on every hop when the site sends the
+    request on, and a download that broke off is not a page.
 
   python3 ai-watch/collect.py --sources ai-watch/sources.json --pages <private>/pages --out <private>/days/<day>/day \\
       --day 2026-12-22 --earlier <private>/days [--only S6,S7]
 
-It prints counts only, and its last line is the run's problem report. It ends with 0 when every link was compared,
-3 when a link was not compared today, and 4 when the same link was not compared the day before either.
+It prints counts only, and its last line is the run's problem report. It ends with 0 when that report is none,
+3 when a link was not compared today or no entry showed a link's label, and 4 when the same was true of the same
+link on the day before as well.
 Tests: ai-watch/test_collector.py.
 """
 import argparse
@@ -32,6 +52,7 @@ import concurrent.futures
 import hashlib
 import html
 import html.parser
+import http.client
 import json
 import os
 import re
@@ -119,9 +140,19 @@ def blocks_of(text):
     return out
 
 
-def prints_of(text):
+THIS_PAGE = "(this page's address)"
+
+
+def print_of(block, url):
+    """The fingerprint of one block of the page at `url`. Where the block names the page's own address (the
+    line that opens a page in a site's all-pages file does), the address does not count: a page that only
+    moved says nothing new."""
+    return fingerprint(block["text"].replace(url, THIS_PAGE) if url else block["text"])
+
+
+def prints_of(text, url=""):
     """The fingerprints of everything a page says: its paragraphs, code samples and table rows, not its headings."""
-    return {fingerprint(b["text"]) for b in blocks_of(text) if b["kind"] != "heading"}
+    return {print_of(b, url) for b in blocks_of(text) if b["kind"] != "heading"}
 
 
 # ---------------------------------------------------------------- a web page's main text
@@ -325,22 +356,45 @@ def one_file_pages(text, form, pattern):
     return out
 
 
+class _NamedHostsOnly(urllib.request.HTTPRedirectHandler):
+    """A site may send a request on to another address. Every such hop must be https on one of the hosts named,
+    not only the last one: a hop over plain http would let whoever sits on it choose the page that comes back."""
+
+    def __init__(self, allowed_hosts):
+        self.allowed_hosts = allowed_hosts
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        to = urllib.parse.urlsplit(newurl)
+        if to.scheme != "https" or to.hostname not in self.allowed_hosts:
+            return None                                          # the opener then answers with the 3xx as an error
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
 def fetch(url, limit, allowed_hosts):
-    """A page's bytes, or None. Only https, only from the hosts named, and never more than `limit` bytes."""
+    """A page's bytes, or None. Only https, only from the hosts named, on every hop when the site sends the
+    request on, never more than `limit` bytes, and never a download that broke off: that one is asked for again,
+    three times in all."""
     if urllib.parse.urlsplit(url).scheme != "https" or urllib.parse.urlsplit(url).hostname not in allowed_hosts:
         return None
+    opener = urllib.request.build_opener(_NamedHostsOnly(allowed_hosts))
     for _ in range(3):
         try:
             request = urllib.request.Request(url, headers={"User-Agent": AGENT, "Accept": "*/*"})
-            with urllib.request.urlopen(request, timeout=120) as answer:
-                if urllib.parse.urlsplit(answer.geturl()).hostname not in allowed_hosts or answer.status != 200:
+            with opener.open(request, timeout=120) as answer:
+                end = urllib.parse.urlsplit(answer.geturl())     # where the answer came from, after being sent on
+                if end.scheme != "https" or end.hostname not in allowed_hosts or answer.status != 200:
                     return None
                 data = answer.read(limit + 1)
-                return data if len(data) <= limit else None
+                if len(data) > limit:
+                    return None
+                stated = str(answer.headers.get("Content-Length") or "").strip()
+                if stated.isdigit() and len(data) < int(stated):
+                    continue                                     # the site said more bytes than came
+                return data
         except urllib.error.HTTPError as error:
-            if error.code in (400, 401, 403, 404, 410):
+            if error.code in (400, 401, 403, 404, 410) or 300 <= error.code < 400:   # 3xx: a hop that was refused
                 return None
-        except (urllib.error.URLError, OSError, ValueError):
+        except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError):
             pass
     return None
 
@@ -369,6 +423,45 @@ def write_page(root, folder, url, page):
         f.write("\n".join(head) + "\n----\n" + page["text"])
 
 
+LINK_FILE = "_link.json"
+LINK_LISTS = ("gone", "not_yet_read", "empty_once", "labelled")
+NOT_OPENED, NO_TEXT = "not opened", "no text"     # why a listed page was not read today
+LATE = "listed on its link's first run and first read today"          # why a page was kept without being sent
+NEW_LABEL = "kept under a label that is new to the owner's reading list"
+
+
+def read_link(root, folder):
+    """What the watch remembers about a link beside its pages: {"gone": [...], "not_yet_read": [...],
+    "empty_once": [...], "labelled": [...]}.
+
+    `gone` holds the kept pages the link no longer lists. They stay kept, so a page that is listed again is
+    compared with its last text, but they no longer count when the link is checked for listing far fewer pages
+    than before. `not_yet_read` holds the pages the link's first run listed and did not read: they are taken as
+    old, so when one first opens with text it is kept without being sent. `empty_once` holds those of them
+    that have opened with no text once. One empty answer proves nothing, so such a page is still waited for;
+    when it opens with no text a second time it leaves both lists, and what is written there later is new.
+    `labelled` holds the changelog entries that have at some time stood under one of the owner's labels: each
+    was sent then, or was old. Such an entry never goes whole again when a label comes and goes, and on a day
+    its page shows none of the owner's labels its kept text is left as it is."""
+    try:
+        with open(os.path.join(root, folder, LINK_FILE), encoding="utf-8") as f:
+            doc = json.load(f)
+    except (OSError, ValueError):
+        doc = {}
+    out = {}
+    for name in LINK_LISTS:
+        value = doc.get(name) if isinstance(doc, dict) else None
+        out[name] = sorted(u for u in value if isinstance(u, str)) if isinstance(value, list) else []
+    return out
+
+
+def write_link(root, folder, state):
+    os.makedirs(os.path.join(root, folder), exist_ok=True)
+    with open(os.path.join(root, folder, LINK_FILE), "w", encoding="utf-8") as f:
+        json.dump({name: sorted(state[name]) for name in LINK_LISTS}, f, indent=1)
+        f.write("\n")
+
+
 def read_pages(root, folder):
     """The pages kept under one link: {address: {title, date, labels, text}}."""
     out, top = {}, os.path.join(root, folder)
@@ -395,7 +488,8 @@ def read_pages(root, folder):
 # ---------------------------------------------------------------- one link, one day
 
 def gather(source, changelog, get):
-    """Today's pages under one link: ({address: {title, date, labels, text}}, addresses not read, problem or None).
+    """Today's pages under one link: ({address: {title, date, labels, text}}, {address not read: why}, problem
+    or None). A listed page is not read when it could not be opened (NOT_OPENED) or opened with no text (NO_TEXT).
 
     `get(url, limit)` returns a page's text or None. For the changelog `source` is the shared block of sources.json.
     """
@@ -403,12 +497,12 @@ def gather(source, changelog, get):
     if source.get("kind") == "one_file":
         whole = get(source["file"], ONE_FILE_LIMIT)
         if whole is None:
-            return {}, [], "its all-pages file could not be opened"
+            return {}, {}, "its all-pages file could not be opened"
         pages = one_file_pages(whole, source["format"], pattern)
-        return {u: {"title": t, "date": "", "labels": None, "text": x} for u, (t, x) in pages.items()}, [], None
+        return {u: {"title": t, "date": "", "labels": None, "text": x} for u, (t, x) in pages.items()}, {}, None
     listing = get(source["sitemap"], PAGE_LIMIT)
     if listing is None:
-        return {}, [], "its sitemap could not be opened"
+        return {}, {}, "its sitemap could not be opened"
     listed = sitemap_pages(listing, pattern)
 
     def one(url):
@@ -432,11 +526,13 @@ def gather(source, changelog, get):
         title, text, _, _ = main_text(raw)
         return url, {"title": title, "date": listed[url], "labels": None, "text": text}
 
-    pages, missed = {}, []
+    pages, missed = {}, {}
     with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
         for url, page in pool.map(one, sorted(listed)):
-            if page is None or not page["text"].strip():
-                missed.append(url)
+            if page is None:
+                missed[url] = NOT_OPENED
+            elif not page["text"].strip():
+                missed[url] = NO_TEXT
             else:
                 pages[url] = page
     return pages, missed, None
@@ -460,7 +556,7 @@ def compare(kept, today, known, sent):
         for block in blocks:
             if block["kind"] == "heading":
                 continue
-            mark = fingerprint(block["text"])
+            mark = print_of(block, url)
             if mark in known or mark in sent or mark in seen_here:
                 continue
             seen_here.add(mark)
@@ -509,16 +605,25 @@ def item_text(page, change, blocks):
 
 def run(sources, pages_root, out_dir, day, get, only=None):
     """One day's collection. Returns the index it wrote. `get(url, limit)` gives a page's text or None."""
+    unknown = sorted(set(only or ()) - {s["id"] for s in sources["sources"]})
+    if unknown:
+        stop("the reading list does not hold a link named " + ", ".join(u[:20] for u in unknown))
     rows = [s for s in sources["sources"] if not only or s["id"] in only]
     groups = []                                             # (folder, name, short, ids, source block, changelog?)
-    watched = [s for s in rows if s["kind"] == "changelog"]
-    if watched:
+    # The changelog is one place read under several of the owner's links, and its entries are kept in one
+    # folder. So when any of those links is asked for, it is compared under all of them: an entry kept today
+    # is not new tomorrow, and would never reach the reader under a label that was left out.
+    watched = [s for s in sources["sources"] if s["kind"] == "changelog"]
+    if any(s["kind"] == "changelog" for s in rows):
         block = dict(sources["changelog"], kind="changelog")
         groups.append(("changelog", block["name"], block["short"], [s["id"] for s in watched], block, True))
     for s in rows:
         if s["kind"] != "changelog":
             groups.append((s["id"], s["name"], s["short"], [s["id"]], s, False))
-    labels = {s["label"]: s["id"] for s in watched}
+    labels = {s["label"] for s in watched}
+
+    def ours(page):
+        return any(label in labels for label in page.get("labels") or ())
 
     every = {}                                              # every folder of pages kept, also those not read today
     if os.path.isdir(pages_root):
@@ -526,39 +631,89 @@ def run(sources, pages_root, out_dir, day, get, only=None):
             every[folder] = read_pages(pages_root, folder)
     known = set()
     for kept in every.values():
-        for page in kept.values():
-            known |= prints_of(page["text"])
+        for url, page in kept.items():
+            known |= prints_of(page["text"], url)
 
-    report, found, sent, to_keep = {}, [], set(), []
+    report, found, sent, to_keep, links, held = {}, [], set(), [], [], []
     for folder, name, short, ids, block, is_changelog in groups:
         kept = every.get(folder, {})
+        state = read_link(pages_root, folder)
+        listed_before = len(set(kept) - set(state["gone"]))  # the pages the link listed when it was last compared
         today, missed, problem = gather(block, is_changelog, get)
         line = {"links": ids, "name": name, "pages_kept_before": len(kept), "pages_read": len(today),
-                "not_read": len(missed), "new": 0, "changed": 0, "no_longer_listed": 0, "first_run": False}
+                "not_read": len(missed), "new": 0, "changed": 0, "no_longer_listed": 0, "kept_unsent": 0,
+                "first_run": False}
         report[folder] = line
         if problem is None and not today:
             problem = "none of its pages could be opened" if missed else "it listed no pages"
-        if problem is None and kept and len(today) < len(kept) * FEWER_PAGES:
-            problem = f"it gave {len(today)} pages where {len(kept)} are kept, so it was left alone today"
+        if problem is None and is_changelog and any(ours(p) for p in kept.values()) \
+                and not any(ours(p) for p in today.values()):
+            # The site, or the way its labels are read, broke. Going on would keep every entry without its
+            # labels, and no new entry would ever be the owner's again, without a word.
+            problem = "none of its entries showed one of the owner's labels, where entries kept do, so it was left alone today"
+        if problem is None and listed_before and len(today) < listed_before * FEWER_PAGES:
+            problem = f"it gave {len(today)} pages where {listed_before} were listed before, so it was left alone today"
         if problem is not None:
             line["problem"] = problem
             continue
-        line["no_longer_listed"] = len(set(kept) - set(today) - set(missed))
+        gone = set(kept) - set(today) - set(missed)
+        line["no_longer_listed"] = len(gone)
+        waited = set(state["not_yet_read"])                  # listed on the first run and not read since
+        empty_once = set(state["empty_once"]) & waited       # those of them that have opened with no text once
+        empty_now = {u for u, why in missed.items() if why == NO_TEXT}
+        labelled = set(state["labelled"])                    # changelog entries that stood under an owner's label
+        unsent = {}                                          # kept without ever being sent: {address: why}
+        if is_changelog:
+            # A link the reading list did not name the last time (a new link, or a label the site renamed and
+            # the list now follows) brings entries that are kept under its label already. They are old to the
+            # watch, as on a link's first run, and they are listed, because the reader never had them.
+            under_new = {u for u, p in kept.items() if ours(p)} - labelled
+            unsent.update((u, NEW_LABEL) for u in under_new)
+            labelled |= under_new
+            # Judged only by entries that were read today: one that could not be opened says nothing.
+            quiet = [s["id"] for s in watched
+                     if any(s["label"] in (kept[u].get("labels") or ()) for u in today if u in kept)
+                     and not any(s["label"] in (p.get("labels") or ()) for p in today.values())]
+            if quiet:
+                line["label_not_seen"] = quiet
         if not kept:
             line["first_run"] = True                         # its first read is a job of its own
+            waited, empty_once = set(missed), empty_now
         else:
-            mine = today                                     # of the changelog, only entries under the owner's links
-            if is_changelog:
-                mine = {u: p for u, p in today.items() if any(label in labels for label in p["labels"])}
+            unsent.update((u, LATE) for u in waited & set(today) if not is_changelog or ours(today[u]))
+            mine = {u: p for u, p in today.items() if u in kept or u not in waited}
+            if is_changelog:                                 # of the changelog, the entries under the owner's links
+                mine = {u: p for u, p in mine.items() if ours(p)}
+                for url in sorted(u for u in mine if u in kept and u not in labelled):
+                    page = mine.pop(url)                     # it was kept unsent, so every word of it is known: the
+                    line["new"] += 1                         # day it first gets one of the owner's labels it goes whole
+                    found.append({"folder": folder, "name": name, "short": short, "url": url, "change": "new page",
+                                  "page": page, "text": item_text(page, "new page", None)})
             for url, change, blocks, size in compare(kept, mine, known, sent):
                 page = today[url]
                 line["new" if change == "new page" else "changed"] += 1
                 found.append({"folder": folder, "name": name, "short": short, "url": url, "change": change,
                               "page": page, "text": item_text(page, change, blocks)})
+            # A page stops being waited for when it has opened with text (it was kept just now, unsent) or
+            # with no text on two runs (nothing old is hidden there). One empty answer proves nothing, and a
+            # page the link does not list today is still waited for.
+            empty_now &= waited
+            waited -= set(today) | (empty_now & empty_once)
+            empty_once = (empty_once | empty_now) & waited
+        if is_changelog:
+            labelled |= {u for u, p in today.items() if ours(p)}
+        line["kept_unsent"] = len(unsent)
+        held.extend({"link": folder, "url": u, "why": unsent[u]} for u in sorted(unsent))
         for url, page in today.items():
+            if is_changelog and url in kept and url in labelled and not ours(page):
+                continue                                     # under none of the owner's labels today: left as it was
             if kept.get(url) is None or kept[url]["text"] != page["text"] or kept[url].get("labels") != page.get("labels") \
                     or kept[url].get("date", "") != (page.get("date") or "") or kept[url]["title"] != page["title"]:
                 to_keep.append((folder, url, page))
+        after = {"gone": sorted(gone), "not_yet_read": sorted(waited), "empty_once": sorted(empty_once),
+                 "labelled": sorted(labelled)}
+        if after != state:
+            links.append((folder, after))
 
     os.makedirs(os.path.join(out_dir, "items"), exist_ok=True)
     width = max(2, len(str(len(found))))
@@ -577,12 +732,14 @@ def run(sources, pages_root, out_dir, day, get, only=None):
         items.append({"item": number, "file": "day/" + file, "source": f["name"], "url": f["url"],
                       "title": f["page"]["title"], "page_date": date, "change": f["change"],
                       "characters": len(f["text"])})
-    index = {"day": day, "items": items, "links": report}
+    index = {"day": day, "items": items, "links": report, "kept_unsent": held}
     with open(os.path.join(out_dir, "index.json"), "w", encoding="utf-8") as out:
         json.dump(index, out, indent=1, ensure_ascii=False)
         out.write("\n")
     for folder, url, page in to_keep:                        # the day's items are on disk before a page moves on
         write_page(pages_root, folder, url, page)
+    for folder, state in links:
+        write_link(pages_root, folder, state)
     return index
 
 
@@ -596,8 +753,9 @@ def public_lines(index):
         elif line["first_run"]:
             out.append(f"{who}: first run, {line['pages_read']} pages kept, {line['not_read']} not read; nothing sent to the reader")
         else:
+            unsent = f", {line['kept_unsent']} kept without being sent" if line.get("kept_unsent") else ""
             out.append(f"{who}: {line['pages_read']} pages read, {line['new']} new, {line['changed']} changed, "
-                       f"{line['not_read']} not read, {line['no_longer_listed']} no longer listed")
+                       f"{line['not_read']} not read, {line['no_longer_listed']} no longer listed{unsent}")
     size = sum(i["characters"] for i in index["items"])
     out.append(f"collected: {len(index['items'])} items for the reader, {size} characters")
     return out
@@ -620,20 +778,34 @@ def last_index(days_root, day):
 
 
 def problem_report(index, before):
-    """The run's last line, and whether a link went uncompared on two collected days running.
+    """The run's last line, and whether the same went wrong for the same link on two collected days running.
 
     A link that could not be compared once is said and compared again the next day: a site is sometimes down.
-    The same link on the day before as well is not chance, so the run then fails where it is seen."""
+    So is a link whose label no changelog entry showed. The same link on the day before as well is not chance,
+    so the run then fails where it is seen."""
+    def unseen(doc):
+        return {i for line in doc.values() if isinstance(line, dict) for i in line.get("label_not_seen") or ()}
+
     today = {folder: line for folder, line in index["links"].items() if line.get("problem")}
-    if not today:
+    quiet = sorted(unseen(index["links"]))
+    if not today and not quiet:
         return "Problem report: none", False
     earlier = (before or {}).get("links", {})
     again = [folder for folder in today if isinstance(earlier.get(folder), dict) and earlier[folder].get("problem")]
-    said = "; ".join(f"links {', '.join(line['links'])}: not compared, {line['problem']}" for line in today.values())
-    line = f"Problem report: {said}. Their kept pages are untouched, and they are compared again on the next run."
+    quiet_again = sorted(set(quiet) & unseen(earlier))
+    parts = []
+    if today:
+        said = "; ".join(f"links {', '.join(line['links'])}: not compared, {line['problem']}" for line in today.values())
+        parts.append(f"{said}. Their kept pages are untouched, and they are compared again on the next run.")
+    if quiet:
+        said = "; ".join(f"links {i}: no changelog entry showed its label today, where entries kept do" for i in quiet)
+        parts.append(f"{said}. Nothing new reaches the reader under such a link until the reading list names the "
+                     "label the site shows.")
     if again:
-        line += " Not compared on two days running: links " + ", ".join(i for f in again for i in today[f]["links"]) + "."
-    return line, bool(again)
+        parts.append("Not compared on two days running: links " + ", ".join(i for f in again for i in today[f]["links"]) + ".")
+    if quiet_again:
+        parts.append("No entry under its label on two days running: links " + ", ".join(quiet_again) + ".")
+    return "Problem report: " + " ".join(parts), bool(again or quiet_again)
 
 
 def main(argv=None):
@@ -664,8 +836,8 @@ def main(argv=None):
     report, twice = problem_report(index, last_index(args.earlier, args.day))
     print(report)
     if twice:
-        return 4                                             # a link was not compared on two days running
-    return 3 if report != "Problem report: none" else 0      # 3: collected, and a link was not compared today
+        return 4                                             # the same link, on two days running
+    return 3 if report != "Problem report: none" else 0      # 3: collected, and the report names a link
 
 
 if __name__ == "__main__":

@@ -8,7 +8,7 @@
 # repository's main branch; it checks itself with the collector's tests before it opens a page; it touches
 # nothing but that repository's `pages/` and `days/<day>/`; it stops after 30 minutes; and its last line is its
 # problem report. A link that could not be compared once is reported and compared again the next morning; the
-# same link on two days running fails the run.
+# same link on two days running fails the run. The same holds for a changelog link whose label no entry shows.
 #
 # This log is public. It shows counts and passed or failed, never an address, a page's words or a key. The
 # key is this repository's secret AI_WATCG_GITHUB_TOKEN (spelled as the owner stored it, and kept at the
@@ -22,7 +22,7 @@ on:
   workflow_dispatch:
     inputs:
       only:
-        description: "Collect only these links of the reading list, by id, separated by commas (empty: all). The day then counts as collected, and the other links wait for the next morning."
+        description: "Collect only these links of the reading list, by their ids in ai-watch/sources.json, separated by commas (empty: all). The day then counts as collected, and the other links wait for the next morning. One changelog link brings the whole changelog."
         required: false
         default: ""
 concurrency:
@@ -93,7 +93,7 @@ jobs:
         if: always()
         run: |
           # The run's last line is its problem report. The run fails when the day is not on the private
-          # repository's main branch, when the collector stopped, or when a link was not compared on two days running.
+          # repository's main branch, when the collector stopped, or when the report names the same link on two days running.
           case "${CODE:-none}/${KEPT:-}" in
             done/*)
               tail -n 1 "$RUNNER_TEMP/said.txt" ;;
