@@ -95,6 +95,7 @@ The owner is a product manager, an electrical engineer fluent with AI, not a cod
 ## Artifacts and pages
 
 - **Everything Claude designs to be looked at uses the owner's cyanotype look**: artifacts, pages, slides, charts, diagrams and documents. Two exceptions: the owner names another style, or the work is a product's own screens, which follow that product's design system.
+- **Pages and artifacts carry as little text as possible and show the rest as visuals.** Use tables, charts, diagrams, images and analysis visuals, big numbers, and put any explanation behind a "?" or a hover, so the owner, who reads every page himself, is never faced with long text. Keep the whole point, only the writing is cut (the owner, 21 December 2026).
 - **Fonts:** Newsreader (500 to 600) for headings, Lexend (400 to 600) for everything else, both from Google Fonts.
 - **Colours, and no others:** Exposure `#143C7D` page background; Deep wash `#0D2A5C` sunken surfaces (code, inputs, table heads); Overexposed `#2558A8` hover, selection, raised or active surfaces; Chalk `#EAF0F8` main text and lines; Faded print `#93AEDA` secondary text and metadata; Light leak `#9EE6FF` the one accent (primary buttons, links, highlights, live status).
 - **See-through versions, not new colours:** thin lines Chalk at 14% opacity; strong lines Chalk at 30%; a background grid Light leak at 7%; panels behind floating controls Deep wash at 86%.
