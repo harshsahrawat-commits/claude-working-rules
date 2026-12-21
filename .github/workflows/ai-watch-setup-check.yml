@@ -1,0 +1,34 @@
+# Proves that the owner's two keys for the AI watch work, without ever showing them (the owner approved the
+# watch's plan on 21 December 2026). The keys are this repository's secrets AI_WATCH_ANTHROPIC_API_KEY and
+# AI_WATCH_GITHUB_TOKEN. The check prints one plain sentence per check with passed, failed or waiting, and
+# facts only, because this log is public: never a key, a workspace's id or the name of another private
+# repository (ai-watch/setup_check.py says what it asks each service). It runs when a session asks for it,
+# by hand or by changing ai-watch/run/setup-check.txt, and whenever the check itself changes.
+name: "AI watch: check the set-up"
+on:
+  push:
+    branches: [main]
+    paths:
+      - ai-watch/setup_check.py
+      - ai-watch/test_setup_check.py
+      - ai-watch/run/setup-check.txt
+      - .github/workflows/ai-watch-setup-check.yml
+  workflow_dispatch:
+concurrency:
+  group: ai-watch-setup-check
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - name: Test the check itself with made-up keys
+        run: python3 -m unittest ai-watch/test_setup_check.py
+      - name: Ask Anthropic and GitHub whether the two keys work
+        run: python3 ai-watch/setup_check.py
+        env:
+          AI_WATCH_ANTHROPIC_API_KEY: ${{ secrets.AI_WATCH_ANTHROPIC_API_KEY }}
+          AI_WATCH_GITHUB_TOKEN: ${{ secrets.AI_WATCH_GITHUB_TOKEN }}
