@@ -145,8 +145,10 @@ def ids_from_lock(lock):
     return found
 
 
-def session_request(entry, ids, test, repo_url, token):
-    """What is sent to Anthropic to start one session. The GitHub key appears in one field only."""
+def session_request(entry, ids, test, repo_url, token, branch=None, kickoff=None):
+    """What is sent to Anthropic to start one session. The GitHub key appears in one field only.
+
+    The model test reads the branch `test/<role>`; the daily job names its own branch and words."""
     role = entry["role"]
     model = {"id": entry["model"], "effort": entry["effort"]} if entry.get("effort") else entry["model"]
     agent = {"type": "agent_with_overrides", "id": ids["reader" if role == "probe" else role], "model": model}
@@ -160,8 +162,8 @@ def session_request(entry, ids, test, repo_url, token):
         "environment_id": ids["environment"],
         "budget": {"type": "limit", "max_list_cost": {"amount": str(entry["cap_cents"]), "currency": "USD"}},
         "resources": [{"type": "github_repository", "url": repo_url, "authorization_token": token,
-                       "checkout": {"type": "branch", "name": "test/" + role}, "mount_path": MOUNT}],
-        "initial_events": [{"type": "user.message", "content": [{"type": "text", "text": KICKOFF[role]}]}],
+                       "checkout": {"type": "branch", "name": branch or "test/" + role}, "mount_path": MOUNT}],
+        "initial_events": [{"type": "user.message", "content": [{"type": "text", "text": kickoff or KICKOFF[role]}]}],
         "metadata": {"part": "ai-watch", "test": test, "session": entry["name"]},
         "title": f"{test} {entry['name']}",
     }

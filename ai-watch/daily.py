@@ -1,0 +1,475 @@
+"""Runs the AI watch's agents on what the collector kept: one part of the queue each morning, under caps.
+
+The collector (collect.py) keeps each day's new text in the private repository `ai-watch`, under
+`days/<day>/day/`. The links the owner hands over outside the reading list wait under `links/<name>/`. This
+program takes the next part of that queue and runs the three agents on it in turn, each in a session of its
+own on Anthropic's managed agents, each under the spend cap that run/daily.json gives its role:
+
+  1. the reader turns the part's items into findings; checks.py refuses what does not hold;
+  2. the judge writes one record for each accepted finding, against a snapshot of the owner's rule files
+     (snapshot.py); checks.py refuses what does not hold;
+  3. the second reader tries to prove each accepted record wrong; checks.py refuses what does not hold;
+  4. carry.py says which changes of the day would be made in the shared rule files, and what goes to a thread.
+     It writes nothing here: run/daily.json keeps `carry_write` false while the first runs are watched.
+
+The day folders are the queue. A part is at most `max_characters` of text; what does not fit stays in its
+day and comes first the next morning, so a heavy day is read over several mornings and a run that stopped is
+taken up again. Days before `start_day` are never sent: the owner's rule is that weeks of collected text are
+not sent to the paid agents without a stated cap.
+
+Money is kept twice. The roles' caps are enforced by Anthropic for each session, and before the first session
+the run sets its caps aside in the private repository: it is refused when what this month's earlier runs cost
+(their caps, when a cost is not known) plus this run's caps would pass `month_cap_cents`.
+
+This repository's log is public: it gets counts, costs and passed or failed. The agents' words, the pages'
+text and the session ids go to the private repository only.
+
+    python3 ai-watch/daily.py --plan ai-watch/run/daily.json --data <ai-watch checkout> --master . \\
+        --lock ai-watch/claude-lock.json --repo-url <address> [--reserve-only] [--today 2026-12-22]
+
+Exit codes: 0 the run finished, or there was nothing to read; 3 a session or a check went wrong, and the
+problem report says which (what was read is kept); 1 the run could not start. Tests: ai-watch/test_daily.py.
+"""
+import argparse
+import datetime
+import importlib.util
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROLE_ORDER = ("reader", "judge", "second")
+DAY_NAME = re.compile(r"\d{4}-\d{2}-\d{2}")
+LINK_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,80}")
+WAITING = "waiting_for_reader"
+KICKOFF = {
+    "reader": "Today's material is in the repository at {mount}: `day/index.json` lists the items and where each "
+              "one's text is. Do your work as your instructions say.",
+    "judge": "Today's material is in the repository at {mount}: `findings/findings.json`, `day/` and `places/`. "
+             "Do your work as your instructions say.",
+    "second": "Today's material is in the repository at {mount}: `records/records.json`, `day/` and `places/`. "
+              "Do your work as your instructions say.",
+}
+
+
+def stop(sentence):
+    raise SystemExit("daily: " + sentence)
+
+
+def _module(name):
+    if name not in sys.modules:
+        spec = importlib.util.spec_from_file_location(name, os.path.join(HERE, name + ".py"))
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[name] = module
+        spec.loader.exec_module(module)
+    return sys.modules[name]
+
+
+def _load(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None
+
+
+def _dump(path, data):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=1, ensure_ascii=False)
+        f.write("\n")
+
+
+# ------------------------------------------------------------------ the plan
+
+def read_plan(plan):
+    """The roles' sessions and the run's limits, or a refusal that says which line is wrong."""
+    mt = _module("model_test")
+    if not isinstance(plan, dict):
+        stop("the plan is not a set of named lines")
+    roles = plan.get("roles")
+    if not isinstance(roles, dict) or set(roles) != set(ROLE_ORDER):
+        stop("the plan names the roles reader, judge and second, and no others")
+    entries = []
+    for role in ROLE_ORDER:
+        e = dict(roles[role]) if isinstance(roles[role], dict) else stop(f"{role}: not a set of named lines")
+        e["role"], e["name"] = role, role
+        if e.get("model") not in mt.MODELS:
+            stop(f"{role}: the model is not one of {', '.join(mt.MODELS)}")
+        if e.get("effort") not in mt.EFFORTS:
+            stop(f"{role}: effort is low, medium or high, never above high")
+        for name, low, high in (("cap_cents", 1, 2000), ("minutes", 1, 120)):
+            v = e.get(name)
+            if isinstance(v, bool) or not isinstance(v, int) or not low <= v <= high:
+                stop(f"{role}: {name} is a whole number from {low} to {high}")
+        entries.append(e)
+    for name, low, high in (("max_characters", 1000, 2_000_000), ("month_cap_cents", 1, 100_000)):
+        v = plan.get(name)
+        if isinstance(v, bool) or not isinstance(v, int) or not low <= v <= high:
+            stop(f"{name} is a whole number from {low} to {high}")
+    if not isinstance(plan.get("start_day"), str) or not DAY_NAME.fullmatch(plan["start_day"]):
+        stop("start_day is a date written 2026-12-22")
+    if plan.get("carry_write") is not False:
+        stop("carry_write stays false until the owner has seen the first runs")
+    if sum(e["cap_cents"] for e in entries) > plan["month_cap_cents"]:
+        stop("one run's caps pass the month's cap")
+    return entries
+
+
+# ------------------------------------------------------------------ the queue
+
+def runs_of(day_dir):
+    """The earlier runs on a day's items, newest last: each run folder's started.json and result.json."""
+    root = os.path.join(day_dir, "watch")
+    out = []
+    if os.path.isdir(root):
+        for name in sorted(os.listdir(root)):
+            started = _load(os.path.join(root, name, "started.json"))
+            if isinstance(started, dict):
+                out.append((name, started, _load(os.path.join(root, name, "result.json"))))
+    return out
+
+
+def items_read(day_dir):
+    """The items of a day that a reader has read: sent to a reader whose findings checks.py could read."""
+    done = set()
+    for _, started, result in runs_of(day_dir):
+        if isinstance(result, dict) and result.get("reader_read"):
+            done.update(i for i in started.get("items", []) if isinstance(i, str))
+    return done
+
+
+def waiting_links(data):
+    """The owner's links that wait for the reader, by folder name."""
+    root = os.path.join(data, "links")
+    out = []
+    if os.path.isdir(root):
+        for day in sorted(n for n in os.listdir(root) if DAY_NAME.fullmatch(n)):
+            for name in sorted(os.listdir(os.path.join(root, day))):
+                link = _load(os.path.join(root, day, name, "link.json"))
+                if LINK_NAME.fullmatch(name) and isinstance(link, dict) and link.get("state") == WAITING \
+                        and os.path.isfile(os.path.join(root, day, name, "page.md")):
+                    out.append((f"{day}/{name}", link))
+    return out
+
+
+def next_part(data, start_day, max_characters):
+    """What the next run reads: the oldest day from start_day with items no reader has read, plus the owner's
+    links. Returns (day, [items of that day], [links]); the day is None when only links wait."""
+    days_root = os.path.join(data, "days")
+    links = waiting_links(data)
+    day_found, items = None, []
+    if os.path.isdir(days_root):
+        for day in sorted(n for n in os.listdir(days_root) if DAY_NAME.fullmatch(n) and n >= start_day):
+            index = _load(os.path.join(days_root, day, "day", "index.json"))
+            if not isinstance(index, dict) or not isinstance(index.get("items"), list):
+                continue
+            done = items_read(os.path.join(days_root, day))
+            left = [i for i in index["items"] if isinstance(i, dict) and i.get("item") not in done]
+            if left:
+                day_found, items = day, left
+                break
+    room = max_characters
+    chosen_links = []
+    for name, link in links:               # the owner's own links come first
+        size = os.path.getsize(os.path.join(data, "links", name, "page.md"))
+        if chosen_links and size > room:
+            break
+        chosen_links.append((name, link))
+        room -= size
+    chosen = []
+    for item in items:
+        size = int(item.get("characters") or 0)
+        if (chosen or chosen_links) and size > room:
+            break
+        chosen.append(item)
+        room -= size
+    return (day_found if chosen else None), chosen, chosen_links
+
+
+# ------------------------------------------------------------------ money
+
+def month_spent(data, month):
+    """Cents this month's earlier runs cost; a role whose cost is not known counts its whole cap."""
+    total = 0
+    root = os.path.join(data, "days")
+    folders = [os.path.join(root, d) for d in sorted(os.listdir(root))] if os.path.isdir(root) else []
+    for day_dir in folders:
+        for name, started, result in runs_of(day_dir):
+            if not name.startswith(month):
+                continue
+            caps = started.get("caps", {}) if isinstance(started.get("caps"), dict) else {}
+            costs = result.get("costs", {}) if isinstance(result, dict) and isinstance(result.get("costs"), dict) else {}
+            for role, cap in caps.items():
+                cost = costs.get(role, cap)
+                total += cost if isinstance(cost, int) and not isinstance(cost, bool) else cap
+    return total
+
+
+# ------------------------------------------------------------------ the part's folders
+
+def build_day(part, day, items, links, data, part_day):
+    """Write part/day/: an index of this part's items and their files. The owner's links become items L01..."""
+    out = os.path.join(part, "day")
+    os.makedirs(os.path.join(out, "items"), exist_ok=True)
+    listed = []
+    for n, (name, link) in enumerate(links, 1):
+        number = f"L{n:02d}"
+        file = f"day/items/{number}-link--{name.split('/')[-1][:60]}.md"
+        with open(os.path.join(data, "links", name, "page.md"), encoding="utf-8") as f:
+            text = f.read()
+        head = [f"Item: {number}", "Source: a link the owner gave", f"URL: {link.get('link', '')}",
+                f"Title: {name.split('/')[-1]}", "Page date: none", "Change: new page"]
+        with open(os.path.join(part, file), "w", encoding="utf-8") as f:
+            f.write("\n".join(head) + "\n\n----\n\n" + text)
+        listed.append({"item": number, "file": file, "source": "a link the owner gave", "url": link.get("link", ""),
+                       "title": name.split("/")[-1], "page_date": "none", "change": "new page",
+                       "characters": len(text), "link": name})
+    for item in items:
+        src = os.path.join(data, "days", day, item["file"])
+        shutil.copyfile(src, os.path.join(part, item["file"]))
+        listed.append(item)
+    _dump(os.path.join(out, "index.json"), {"day": part_day, "items": listed})
+    return listed
+
+
+def role_folder(part, role, extra):
+    """The folder whose content becomes the branch day/<role>: only what that role reads."""
+    folder = os.path.join(part, "for-" + role)
+    shutil.copytree(os.path.join(part, "day"), os.path.join(folder, "day"))
+    if role != "reader":
+        shutil.copytree(os.path.join(part, "places"), os.path.join(folder, "places"))
+    for rel, data in extra.items():
+        _dump(os.path.join(folder, rel), data)
+    return folder
+
+
+def accepted_only(listed, check, key):
+    accepted = set(check.get("accepted") or [])
+    return [x for x in listed if isinstance(x, dict) and x.get(key) in accepted]
+
+
+# ------------------------------------------------------------------ one run
+
+def run_part(ctx, run_role):
+    """Run the three roles on the part in ctx["part"]. `run_role(entry, folder, out_dir)` runs one session on
+    the folder's content and returns its facts (files in out_dir/outputs). Returns the run's result."""
+    checks, carry = _module("checks"), ctx["carry"]
+    part, out, entries = ctx["part"], ctx["out"], {e["role"]: e for e in ctx["entries"]}
+    result = {"costs": {}, "ends": {}, "counts": {}, "problems": [], "reader_read": False}
+
+    def session(role, folder):
+        facts = run_role(entries[role], folder, os.path.join(out, role))
+        result["ends"][role] = facts.get("end")
+        if facts.get("cost_cents") is not None:
+            result["costs"][role] = facts["cost_cents"]
+        if facts.get("end") not in ("end_turn",):
+            result["problems"].append(f"the {role} ended {facts.get('end')}")
+        return os.path.join(out, role, "outputs")
+
+    snap = checks.Snapshot(part)
+    outputs = session("reader", role_folder(part, "reader", {}))
+    findings_doc = _load(os.path.join(outputs, "findings.json"))
+    if not isinstance(findings_doc, dict):
+        result["problems"].append("the reader wrote no findings file that can be read")
+        return result
+    result["reader_read"] = True
+    check = checks.check_findings(findings_doc, snap)
+    _dump(os.path.join(out, "reader", "checked.json"), check)
+    findings = accepted_only(findings_doc.get("findings") or [], check, "id")
+    result["counts"]["findings"] = [len(findings), len(findings_doc.get("findings") or [])]
+    if not findings:
+        result["problems"].append("no finding of the reader held")
+        return result
+    judge_findings = {"day": findings_doc.get("day"), "items": findings_doc.get("items", []), "findings": findings}
+    outputs = session("judge", role_folder(part, "judge", {"findings/findings.json": judge_findings}))
+    docs = {n: _load(os.path.join(outputs, n)) for n in sorted(os.listdir(outputs))
+            if re.fullmatch(r"record-F\d{2,3}\.json", n)} if os.path.isdir(outputs) else {}
+    records, filing = checks.join_record_files(docs, judge_findings)
+    check = checks.check_records(records, judge_findings, snap)
+    _dump(os.path.join(out, "judge", "checked.json"), dict(check, filing=filing))
+    records = accepted_only(records, check, "finding")
+    result["counts"]["records"] = [len(records), len(findings)]
+    if not records:
+        result["problems"].append("no record of the judge held")
+        return result
+    outputs = session("second", role_folder(part, "second", {"records/records.json": {"records": records}}))
+    verdicts_doc = _load(os.path.join(outputs, "verdicts.json"))
+    if not isinstance(verdicts_doc, dict):
+        result["problems"].append("the second reader wrote no verdicts file that can be read")
+        verdicts_doc = {"verdicts": []}
+    check = checks.check_verdicts(verdicts_doc, records, snap)
+    _dump(os.path.join(out, "second", "checked.json"), check)
+    verdicts = accepted_only(verdicts_doc.get("verdicts") or [], check, "finding")
+    result["counts"]["verdicts"] = [len(verdicts), len(records)]
+    result["outcomes"] = {}
+    for r in records:
+        result["outcomes"][r["outcome"]] = result["outcomes"].get(r["outcome"], 0) + 1
+    # carry.py decides by its fixed rules; with carry_write false it changes nothing.
+    accepted_dir = os.path.join(out, "accepted")
+    for r in records:
+        _dump(os.path.join(accepted_dir, f"record-{r['finding']}.json"), r)
+    _dump(os.path.join(out, "accepted-findings.json"), judge_findings)
+    _dump(os.path.join(out, "accepted-verdicts.json"), {"verdicts": verdicts})
+    report = carry(part, os.path.join(out, "accepted-findings.json"), accepted_dir,
+                   os.path.join(out, "accepted-verdicts.json"), os.path.join(out, "carry.json"))
+    result["counts"]["carry"] = report
+    _dump(os.path.join(out, "for-the-owner.json"), owner_lines(records, verdicts))
+    return result
+
+
+def owner_lines(records, verdicts):
+    """The lines for the owner's morning message: each record's own sentence, with the second reader's word."""
+    said = {v["finding"]: v["verdict"] for v in verdicts}
+    return [{"finding": r["finding"], "outcome": r["outcome"], "second_reader": said.get(r["finding"], "no verdict"),
+             "line": r.get("line_for_owner", "")} for r in records]
+
+
+def public_summary(result, started):
+    """What the public log may show: counts and cents."""
+    c = result.get("counts", {})
+    parts = [f"items {len(started['items'])} of day {started['day'] or 'none'}, links {len(started['links'])}"]
+    for name in ("findings", "records", "verdicts"):
+        if name in c:
+            parts.append(f"{name} accepted {c[name][0]} of {c[name][1]}")
+    if result.get("outcomes"):
+        parts.append("outcomes " + ", ".join(f"{k} {v}" for k, v in sorted(result["outcomes"].items())))
+    known = sum(result["costs"].values())
+    parts.append(f"cost {known} cents known ({len(result['costs'])} of {len(result['ends'])} sessions)")
+    return "daily: " + "; ".join(parts)
+
+
+def problem_report(result):
+    if not result["problems"]:
+        return "Problem report: none"
+    return "Problem report: " + "; ".join(result["problems"]) + \
+        ". What was read is kept in the private repository; items a reader did not read come again next run."
+
+
+# ------------------------------------------------------------------ the real sessions
+
+def push_branch(data, role, folder):
+    """Make the private repository's branch day/<role> hold exactly the folder's content."""
+    env = dict(os.environ, GIT_INDEX_FILE=os.path.join(os.path.dirname(folder), f"index-{role}"))
+    git = ["git", "-C", data]
+    subprocess.run(git + ["--work-tree", folder, "add", "--all", "."], env=env, check=True, capture_output=True)
+    tree = subprocess.run(git + ["write-tree"], env=env, check=True, capture_output=True, text=True).stdout.strip()
+    me = ["-c", "user.name=github-actions[bot]", "-c", "user.email=41898282+github-actions[bot]@users.noreply.github.com"]
+    commit = subprocess.run(git + me + ["commit-tree", tree, "-m", f"AI watch: the {role}'s material"],
+                            check=True, capture_output=True, text=True).stdout.strip()
+    subprocess.run(git + ["push", "--quiet", "--force", "origin", f"{commit}:refs/heads/day/{role}"],
+                   check=True, capture_output=True)
+
+
+def real_runner(client, ids, data, repo_url, token, secrets):
+    mt = _module("model_test")
+
+    def run_role(entry, folder, out_dir):
+        push_branch(data, entry["role"], folder)
+        request = mt.session_request(entry, ids, "daily", repo_url, token, branch="day/" + entry["role"],
+                                     kickoff=KICKOFF[entry["role"]].format(mount=mt.MOUNT))
+        try:
+            facts = mt.run_session(client, entry, request, out_dir, secrets)
+        except (Exception, SystemExit) as error:
+            started = os.path.exists(os.path.join(out_dir, "session-id.txt"))
+            facts = {"end": "lost_contact" if started else f"could not run ({type(error).__name__})",
+                     "cost_cents": None, "files": []}
+        print(mt.public_line(dict(facts, name=entry["role"], cap_cents=entry["cap_cents"])), flush=True)
+        return facts
+    return run_role
+
+
+def real_carry(master):
+    def carry(snapshot, findings, records, verdicts, report):
+        code = subprocess.run([sys.executable, os.path.join(HERE, "carry.py"), "--master", master, "--snapshot",
+                               snapshot, "--findings", findings, "--records", records, "--verdicts", verdicts,
+                               "--report", report], capture_output=True, text=True)
+        print(code.stdout.strip() or "carried: could not be worked out", flush=True)
+        doc = _load(report) or {}
+        return {k: len(doc.get(k) or []) for k in ("carried", "held", "for_threads")}
+    return carry
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser()
+    for name in ("--plan", "--data", "--master"):
+        ap.add_argument(name, required=True)
+    for name in ("--lock", "--repo-url", "--run"):
+        ap.add_argument(name)
+    ap.add_argument("--today", default=datetime.datetime.now(datetime.timezone.utc).date().isoformat())
+    ap.add_argument("--reserve-only", action="store_true",
+                    help="choose the part and set its caps aside; the sessions run in a second call with --run")
+    args = ap.parse_args(argv)
+    plan = _load(args.plan)
+    entries = read_plan(plan)
+    caps = {e["role"]: e["cap_cents"] for e in entries}
+
+    if args.reserve_only:
+        day, items, links = next_part(args.data, plan["start_day"], plan["max_characters"])
+        if not items and not links:
+            print("daily: nothing waits for the reader")
+            print("Problem report: none")
+            return 0
+        stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H%M%SZ")
+        spent = month_spent(args.data, stamp[:7])
+        if spent + sum(caps.values()) > plan["month_cap_cents"]:
+            print(f"daily: this month's runs cost {spent} cents; this run's caps would pass the month's cap")
+            print("Problem report: the month's cap is reached, so nothing was read; the queue waits for next month "
+                  "or a higher cap in run/daily.json.")
+            return 3
+        home = os.path.join(args.data, "days", day or args.today, "watch", stamp)
+        _dump(os.path.join(home, "started.json"), {"day": day, "items": [i["item"] for i in items],
+                                                   "links": [n for n, _ in links], "caps": caps,
+                                                   "month_spent_before": spent})
+        print(f"daily: run {stamp}: {len(items)} items of day {day or 'none'}, {len(links)} links; caps "
+              f"{sum(caps.values())} cents; this month before it {spent} cents")
+        print(os.path.relpath(home, args.data))
+        return 0
+
+    if not (args.run and args.lock and args.repo_url):
+        stop("a run needs --run (the folder --reserve-only printed), --lock and --repo-url")
+    home = os.path.join(args.data, args.run)
+    started = _load(os.path.join(home, "started.json"))
+    if not isinstance(started, dict):
+        stop("the run's started.json is missing")
+    token, api_key = os.environ.get("AI_WATCG_GITHUB_TOKEN", ""), os.environ.get("ANTHROPIC_API_KEY", "")
+    if not token or not api_key:
+        stop("one of the two keys is not in the environment")
+    index = _load(os.path.join(args.data, "days", started["day"], "day", "index.json")) if started["day"] else {}
+    items = [i for i in (index or {}).get("items", []) if i.get("item") in started["items"]]
+    links = [(n, _load(os.path.join(args.data, "links", n, "link.json"))) for n in started["links"]]
+    work = os.path.join(os.environ.get("RUNNER_TEMP", "/tmp"), "ai-watch-part")
+    shutil.rmtree(work, ignore_errors=True)
+    os.makedirs(work)
+    build_day(work, started["day"], items, links, args.data, started["day"] or args.today)
+    snapshot = _module("snapshot")
+    try:
+        snapshot.build(args.master, os.path.join(args.data, "places-kept"), os.path.join(work, "places"), args.today)
+    except snapshot.Broken as error:
+        _dump(os.path.join(home, "result.json"), {"costs": {}, "ends": {}, "problems": [f"snapshot: {error}"]})
+        print(f"daily: the snapshot stopped: {error}")
+        print("Problem report: the snapshot of the rule files is not whole, so no session started.")
+        return 3
+    mt = _module("model_test")
+    with open(args.lock, encoding="utf-8") as f:
+        ids = mt.ids_from_lock(json.load(f))
+    import anthropic
+    client = anthropic.Anthropic(max_retries=5)
+    ctx = {"part": work, "out": home, "entries": entries, "carry": real_carry(args.master)}
+    result = run_part(ctx, real_runner(client, ids, args.data, args.repo_url, token, [token, api_key]))
+    if result["reader_read"]:
+        for name, link in links:
+            if isinstance(link, dict):
+                _dump(os.path.join(args.data, "links", name, "link.json"),
+                      dict(link, state="read", read_in=os.path.relpath(home, args.data)))
+    _dump(os.path.join(home, "result.json"), result)
+    print(public_summary(result, started), flush=True)
+    print(problem_report(result), flush=True)
+    return 3 if result["problems"] else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

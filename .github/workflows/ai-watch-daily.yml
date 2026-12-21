@@ -1,0 +1,127 @@
+# Runs the AI watch's three agents on the next part of the queue the collector keeps (ai-watch/daily.py says
+# how; ai-watch/run/daily.json holds the caps). Each agent runs on Anthropic's managed agents under its own
+# spend cap, and the run first sets its caps aside under the month's cap in the private repository.
+#
+# A run left to work alone (the owner's rule): it is finished when the run's folder is on the private
+# repository's main branch; it checks itself with the watch's tests before any session; it touches nothing but
+# that repository's `days/<day>/watch/`, `links/` and the agents' branches `day/<role>`; it changes no rule file
+# (carry_write is false while the owner watches the first runs); it stops after 150 minutes; and its last line
+# is its problem report. It starts by hand for now. The morning timer is added once its first runs were read.
+#
+# This log is public. It shows counts, cents and passed or failed, never a page's words, an agent's words, a
+# session's id or a key. The keys are this repository's secrets AI_WATCH_ANTHROPIC_API_KEY and
+# AI_WATCG_GITHUB_TOKEN (spelled as the owner stored it, and kept at the owner's request).
+name: "AI watch: read the day"
+on:
+  workflow_dispatch:
+concurrency:
+  group: ai-watch-agents
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  read:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    defaults:
+      run:
+        shell: bash
+    env:
+      DATA_REPOSITORY: ${{ github.repository_owner }}/ai-watch
+      ANT_VERSION: "2.22.0"
+      ANT_SHA256: 7a00bcb6e93889183791327e43d07fa81f8590ab738adfa15b2ee825d2289c1c
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - name: Test the programs with made-up material
+        run: python3 -m unittest ai-watch/test_checks.py ai-watch/test_daily.py ai-watch/test_snapshot.py ai-watch/test_carry.py ai-watch/test_model_test.py ai-watch/test_save.py
+      - name: Fetch the private repository
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          repository: ${{ env.DATA_REPOSITORY }}
+          token: ${{ secrets.AI_WATCG_GITHUB_TOKEN }}
+          path: data
+          fetch-depth: 0
+      - name: Choose the part and set its caps aside under the month's cap
+        run: |
+          code=0
+          python3 ai-watch/daily.py --plan ai-watch/run/daily.json --data data --master . --reserve-only > "$RUNNER_TEMP/said.txt" || code=$?
+          if [ "$code" -ne 0 ] || grep -q "nothing waits" "$RUNNER_TEMP/said.txt"; then
+            cat "$RUNNER_TEMP/said.txt"
+            echo "RUN=" >> "$GITHUB_ENV"
+            exit "$code"
+          fi
+          run=$(tail -n 1 "$RUNNER_TEMP/said.txt")
+          if [[ ! "$run" =~ ^days/[0-9-]{10}/watch/[0-9TZ-]{17,18}$ ]]; then echo "the run's folder is not plain"; exit 1; fi
+          sed '$d' "$RUNNER_TEMP/said.txt"
+          git -C data add "$run/started.json"
+          kept=$(bash ai-watch/save.sh data "AI watch: caps set aside for ${run##*/}") || true
+          echo "the reservation: $kept"
+          case "$kept" in "saved: "[0-9]*) ;; *) exit 1 ;; esac
+          echo "RUN=$run" >> "$GITHUB_ENV"
+      - name: Install Anthropic's library and command line tool, each checked against its fingerprint
+        if: env.RUN != ''
+        run: |
+          python3 -c 'import sys; sys.exit(0 if sys.version_info[:2] == (3, 12) else "this job needs Python 3.12")'
+          python3 -m pip install --quiet --disable-pip-version-check --require-hashes --only-binary=:all: --target "$RUNNER_TEMP/pylib" -r ai-watch/requirements.txt
+          curl -sSfL -o "$RUNNER_TEMP/ant.tgz" "https://github.com/anthropics/anthropic-cli/releases/download/v${ANT_VERSION}/ant_${ANT_VERSION}_linux_amd64.tar.gz"
+          echo "${ANT_SHA256}  $RUNNER_TEMP/ant.tgz" | sha256sum --check --quiet
+          mkdir "$RUNNER_TEMP/ant" && tar -xzf "$RUNNER_TEMP/ant.tgz" -C "$RUNNER_TEMP/ant"
+          test -x "$RUNNER_TEMP/ant/ant"
+          echo "installed: passed"
+      - name: Put the agents and their container in the Console workspace
+        if: env.RUN != ''
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.AI_WATCH_ANTHROPIC_API_KEY }}
+        run: |
+          mkdir -p data/control
+          if [ -f data/control/claude-lock.json ]; then cp data/control/claude-lock.json ai-watch/claude-lock.json; fi
+          code=0
+          (cd ai-watch && "$RUNNER_TEMP/ant/ant" apply --yes agents/reader.md agents/judge.md agents/second-reader.md environments/watch.yaml) > data/control/last-apply.txt 2>&1 || code=$?
+          if [ -f ai-watch/claude-lock.json ]; then cp ai-watch/claude-lock.json data/control/claude-lock.json; fi
+          python3 -c 'import os, sys; p, k = sys.argv[1], os.environ["ANTHROPIC_API_KEY"]; t = open(p, encoding="utf-8", errors="replace").read(); open(p, "w", encoding="utf-8").write(t.replace(k, "[the key]") if k else t)' data/control/last-apply.txt
+          git -C data add control
+          kept=$(bash ai-watch/save.sh data "Agents applied from the master at ${GITHUB_SHA::7}" "control-unsaved/$GITHUB_RUN_ID") || true
+          echo "the agents' lock file: $kept"
+          case "$kept" in "saved: "[0-9n]*) ;; *) exit 1 ;; esac
+          if [ "$code" -eq 0 ]; then echo "agents applied: passed"; else echo "agents applied: failed (the tool's words are in the private repository, control/last-apply.txt)"; exit 1; fi
+      - name: Run the reader, the judge and the second reader
+        if: env.RUN != ''
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.AI_WATCH_ANTHROPIC_API_KEY }}
+          AI_WATCG_GITHUB_TOKEN: ${{ secrets.AI_WATCG_GITHUB_TOKEN }}
+          PYTHONPATH: ${{ runner.temp }}/pylib
+        run: |
+          code=0
+          python3 ai-watch/daily.py --plan ai-watch/run/daily.json --data data --master . --run "$RUN" \
+            --lock ai-watch/claude-lock.json --repo-url "https://github.com/$DATA_REPOSITORY" > "$RUNNER_TEMP/said.txt" 2> "$RUNNER_TEMP/stopped.txt" || code=$?
+          echo "CODE=$code" >> "$GITHUB_ENV"
+          case "$code" in
+            0|3) sed '$d' "$RUNNER_TEMP/said.txt" ;;
+            *) echo "the daily program stopped before it finished"; cp "$RUNNER_TEMP/stopped.txt" "data/$RUN/stopped.txt" || true ;;
+          esac
+      - name: Save what the sessions wrote into the private repository
+        if: always() && env.RUN != ''
+        run: |
+          git -C data add "$RUN" links
+          kept=$(bash ai-watch/save.sh data "AI watch: read ${RUN##*/}" "watch-unsaved/$GITHUB_RUN_ID") || true
+          echo "the run in the private repository: $kept"
+          echo "KEPT=$kept" >> "$GITHUB_ENV"
+      - name: Say how the run went
+        if: always() && env.RUN != ''
+        run: |
+          case "${CODE:-none}/${KEPT:-}" in
+            [03]/"saved: "[0-9]*)
+              tail -n 1 "$RUNNER_TEMP/said.txt"
+              if [ "$CODE" = 3 ]; then exit 1; fi ;;
+            [03]/"saved on a spare branch"*)
+              tail -n 1 "$RUNNER_TEMP/said.txt"
+              echo "Problem report: what the sessions wrote is on a spare branch of the private repository, not on main."
+              exit 1 ;;
+            none/*)
+              echo "Problem report: the run stopped before its sessions, at the step marked failed above. Its caps stay set aside and count as spent."
+              exit 1 ;;
+            *)
+              echo "Problem report: the daily program stopped before it finished (${KEPT:-not saved}). Its caps count as spent; items a reader did not read come again next run."
+              exit 1 ;;
+          esac
