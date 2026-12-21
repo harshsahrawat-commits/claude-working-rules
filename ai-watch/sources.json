@@ -1,0 +1,28 @@
+{
+  "about": "The owner's reading list for the AI watch, as the owner gave it on 19 December 2026. Each row is one link the owner named. A link the owner adds later is a new row; nobody else adds one. `kind` says how the collector finds the pages under a link: `changelog` (the entries of Claude's changelog that carry the row's label), `one_file` (a site that offers all its pages in one text file) or `sitemap` (the pages a site lists in its sitemap that match `pages`).",
+  "changelog": {
+    "sitemap": "https://claude.com/sitemap.xml",
+    "pages": "^https://claude\\.com/changelog/[A-Za-z0-9._~-]+$",
+    "name": "Claude changelog",
+    "short": "changelog"
+  },
+  "sources": [
+    {"id": "S1", "link": "https://claude.com/changelog?product=claude-code", "kind": "changelog", "label": "product=claude-code"},
+    {"id": "S2", "link": "https://claude.com/changelog?product=claude-duet", "kind": "changelog", "label": "product=claude-duet"},
+    {"id": "S3", "link": "https://claude.com/changelog?product=claude-managed-agents", "kind": "changelog", "label": "product=claude-managed-agents"},
+    {"id": "S4", "link": "https://claude.com/changelog?product=claude-developer-platform", "kind": "changelog", "label": "product=claude-developer-platform"},
+    {"id": "S5", "link": "https://claude.com/changelog?account=individual", "kind": "changelog", "label": "account=individual"},
+    {"id": "S6", "link": "https://code.claude.com/docs/en", "kind": "one_file", "name": "Claude Code docs", "short": "claude-code-docs",
+     "file": "https://code.claude.com/docs/llms-full.txt", "format": "title_source",
+     "pages": "^https://code\\.claude\\.com/docs/en/[A-Za-z0-9._~/-]+$"},
+    {"id": "S7", "link": "https://claude.dev", "kind": "sitemap", "name": "claude.dev articles", "short": "claude-dev",
+     "sitemap": "https://claude.dev/sitemap.xml", "pages": "^https://claude\\.dev/blog/[A-Za-z0-9._~-]+/$",
+     "text": "markdown_twin"},
+    {"id": "S8", "link": "https://claude.com/resources", "kind": "sitemap", "name": "Claude resources", "short": "resources",
+     "sitemap": "https://claude.com/sitemap.xml", "pages": "^https://claude\\.com/resources(/[A-Za-z0-9._~/-]*)?$",
+     "text": "html"},
+    {"id": "S9", "link": "https://platform.claude.com/docs/en", "kind": "one_file", "name": "Claude platform docs", "short": "platform-docs",
+     "file": "https://platform.claude.com/llms-full.txt", "format": "front_matter",
+     "pages": "^https://platform\\.claude\\.com/docs/en/[A-Za-z0-9._~/-]+$"}
+  ]
+}

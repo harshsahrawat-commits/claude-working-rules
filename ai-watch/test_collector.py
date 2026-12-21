@@ -1,0 +1,514 @@
+"""Tests of the AI watch's collector (collect.py). No model is involved, and nothing here reaches a real site.
+
+Each test is named by the rule it holds. The sites, pages and versions are made up; a "site" is a dictionary
+from an address to the text it would answer with, and a missing address is a page that cannot be opened.
+Run: python3 -m unittest ai-watch/test_collector.py
+"""
+import contextlib
+import importlib.util
+import io
+import json
+import os
+import sys
+import tempfile
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def load(name, path):
+    if name in sys.modules:
+        return sys.modules[name]
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+collect = load("ai_watch_collect", os.path.join(HERE, "collect.py"))
+checks = load("checks", os.path.join(HERE, "checks.py"))
+
+DOCS = "https://docs.example.com/docs/en/"
+SITE = "https://site.example.com/"
+BLOG = "https://blog.example.com/"
+
+SOURCES = {
+    "changelog": {"sitemap": SITE + "sitemap.xml", "pages": r"^https://site\.example\.com/changelog/[a-z0-9-]+$",
+                  "name": "Example changelog", "short": "changelog"},
+    "sources": [
+        {"id": "S1", "link": SITE + "changelog?product=the-tool", "kind": "changelog", "label": "product=the-tool"},
+        {"id": "S2", "link": SITE + "changelog?account=individual", "kind": "changelog", "label": "account=individual"},
+        {"id": "S6", "link": DOCS, "kind": "one_file", "name": "Example docs", "short": "example-docs",
+         "file": "https://docs.example.com/docs/all.txt", "format": "title_source",
+         "pages": r"^https://docs\.example\.com/docs/en/[a-z0-9/-]+$"},
+        {"id": "S7", "link": BLOG, "kind": "sitemap", "name": "Example articles", "short": "example-blog",
+         "sitemap": BLOG + "sitemap.xml", "pages": r"^https://blog\.example\.com/blog/[a-z0-9-]+/$",
+         "text": "markdown_twin"},
+        {"id": "S8", "link": SITE + "resources", "kind": "sitemap", "name": "Example resources", "short": "resources",
+         "sitemap": SITE + "sitemap.xml", "pages": r"^https://site\.example\.com/resources(/[a-z0-9/-]*)?$",
+         "text": "html"},
+    ],
+}
+
+TABLE = ["| Setting | What it does |", "| --- | --- |"] + [f"| option{n} | Does thing number {n}. |" for n in range(1, 41)]
+
+
+def docs_file(pages):
+    """An all-pages file in the form of the made-up docs site: {name: (title, body)}."""
+    return "".join(f"# {title}\nSource: {DOCS}{name}\n\n{body.strip()}\n\n" for name, (title, body) in pages.items())
+
+
+def sitemap(entries):
+    return "<urlset>" + "".join(
+        f"<url><loc>{url}</loc>" + (f"<lastmod>{date}T08:00:00Z</lastmod>" if date else "") + "</url>"
+        for url, date in entries.items()) + "</urlset>"
+
+
+def entry_page(title, date, labels, paragraphs, code="n0nce-1"):
+    tags = "".join(f'<a href="/changelog?{label}">{label.split("=")[1]}</a>' for label in labels)
+    body = "".join(f"<p>{p}</p>" for p in paragraphs)
+    return (f"<html><head><title>{title} | Example</title><script nonce='{code}'>var a = '{code}';</script></head><body>"
+            f"<nav><a href='/changelog?product=other-tool'>All updates</a></nav><main>"
+            f"<div><a href='/changelog?stage=ga'><span>Generally available</span></a><span>{date}</span></div>"
+            f"<h1>{title}</h1><div>Product</div><div>{tags}</div>{body}"
+            f"<h2>Earlier updates</h2><div><a href='/changelog?product=the-tool'>The tool</a>"
+            f"<a href='/changelog/older'>An older entry about something else</a></div></main>"
+            f"<footer>Copyright, all rights kept</footer></body></html>")
+
+
+def resource_page(title, paragraphs, code="n0nce-1"):
+    return (f"<html><head><script nonce='{code}'>x()</script></head><body><main><h1>{title}</h1>"
+            + "".join(f"<p>{p}</p>" for p in paragraphs) + f"</main><div>token {code}</div></body></html>")
+
+
+class Blocks(unittest.TestCase):
+    def test_a_paragraph_is_one_block_and_knows_the_heading_above_it(self):
+        blocks = collect.blocks_of("# Page\n\nFirst line\nof one paragraph.\n\n## Part two\n\nSecond paragraph.\n")
+        self.assertEqual([(b["kind"], b["text"], b["heading"]) for b in blocks], [
+            ("heading", "# Page", "# Page"),
+            ("text", "First line\nof one paragraph.", "# Page"),
+            ("heading", "## Part two", "## Part two"),
+            ("text", "Second paragraph.", "## Part two")])
+
+    def test_every_row_of_a_table_is_a_block_that_remembers_its_tables_header(self):
+        blocks = collect.blocks_of("## Settings\n\n" + "\n".join(TABLE[:5]) + "\n\nAfter the table.\n")
+        rows = [b for b in blocks if b["kind"] == "row"]
+        self.assertEqual([r["text"] for r in rows], [TABLE[0], TABLE[2], TABLE[3], TABLE[4]])
+        self.assertIsNone(rows[0]["table"])
+        self.assertEqual(rows[2]["table"], TABLE[0] + "\n" + TABLE[1])
+        self.assertEqual(blocks[-1]["kind"], "text")
+
+    def test_the_line_under_a_tables_header_is_known_in_every_way_the_docs_write_it(self):
+        for rule in ("| --- | --- |", "| :- | :- |", "| - | - |", "|:---:|---:|"):
+            blocks = collect.blocks_of("| Flag | Use |\n" + rule + "\n| --fast | Skips checks |\n")
+            self.assertEqual([b["text"] for b in blocks], ["| Flag | Use |", "| --fast | Skips checks |"], rule)
+            self.assertEqual(blocks[1]["table"], "| Flag | Use |\n" + rule)
+
+    def test_a_code_sample_stays_whole_with_its_empty_lines_and_whatever_it_holds(self):
+        code = "```bash\n# not a heading\n\n| not | a table |\necho done\n```"
+        blocks = collect.blocks_of("Before.\n\n" + code + "\n\nAfter.\n")
+        self.assertEqual([b["kind"] for b in blocks], ["text", "code", "text"])
+        self.assertEqual(blocks[1]["text"], code)
+
+    def test_a_code_sample_inside_a_longer_fence_does_not_end_it(self):
+        code = "````md\nUse it like this:\n```\nrun\n```\nThat is all.\n````"
+        blocks = collect.blocks_of(code + "\n\nAfter.\n")
+        self.assertEqual([b["kind"] for b in blocks], ["code", "text"])
+
+    def test_a_code_sample_that_is_never_closed_stays_whole(self):
+        blocks = collect.blocks_of("Before.\n\n```\nline one\n\nline two\n")
+        self.assertEqual([b["kind"] for b in blocks], ["text", "code"])
+        self.assertIn("line two", blocks[1]["text"])
+
+
+class WebPage(unittest.TestCase):
+    def test_only_the_main_part_is_read_and_scripts_navigation_and_footer_are_left_out(self):
+        title, text, _, _ = collect.main_text(entry_page("A new command", "Dec 3, 2026", ["product=the-tool"], ["It runs."]))
+        self.assertEqual(title, "A new command")
+        self.assertIn("It runs.", text)
+        for left_out in ("All updates", "Copyright", "n0nce", "var a"):
+            self.assertNotIn(left_out, text)
+
+    def test_words_set_off_inside_a_sentence_keep_their_place(self):
+        raw = "<main><p>See the <a href='/g'>gateway guide</a>. Use <b>bold</b>, then <code>tool run</code>.</p></main>"
+        self.assertEqual(collect.main_text(raw)[1], "See the gateway guide. Use bold, then `tool run`.\n")
+
+    def test_a_page_with_no_main_part_still_leaves_out_scripts_styles_navigation_and_footer(self):
+        raw = ("<html><head><title>Plain page | Example</title><style>p { color: red }</style></head><body>"
+               "<nav><a href='/'>Home</a></nav><script>track('n0nce')</script><p>The one paragraph.</p>"
+               "<footer>Copyright</footer></body></html>")
+        title, text, _, _ = collect.main_text(raw)
+        self.assertEqual((title, text), ("Plain page | Example", "The one paragraph.\n"))
+
+    def test_a_page_that_carries_a_new_security_code_on_every_download_reads_the_same(self):
+        one = collect.main_text(resource_page("A guide", ["Step one.", "Step two."], code="aaa111"))
+        two = collect.main_text(resource_page("A guide", ["Step one.", "Step two."], code="zzz999"))
+        self.assertEqual(one[1], two[1])
+
+    def test_headings_lists_tables_and_code_samples_keep_their_shape(self):
+        raw = ("<main><h1>Guide</h1><h2>Set up</h2><p>Run <code>tool init</code> first.</p><ul><li>One</li><li>Two</li></ul>"
+               "<table><tr><th>Flag</th><th>Use</th></tr><tr><td>--fast</td><td>Skips <b>checks</b></td></tr></table>"
+               "<pre><code>tool init\n  --fast</code></pre><p>Line one<br>line two</p></main>")
+        _, text, _, _ = collect.main_text(raw)
+        self.assertEqual(text, "# Guide\n\n## Set up\n\nRun `tool init` first.\n\n- One\n\n- Two\n\n"
+                               "| Flag | Use |\n| --fast | Skips checks |\n\n```\ntool init\n  --fast\n```\n\n"
+                               "Line one\n\nline two\n")
+        kinds = [b["kind"] for b in collect.blocks_of(text)]
+        self.assertEqual(kinds, ["heading", "heading", "text", "text", "text", "row", "row", "code", "text", "text"])
+
+    def test_a_changelog_entry_gives_its_title_date_labels_and_own_text_and_nothing_of_the_earlier_updates(self):
+        entry = collect.changelog_entry(entry_page("Lock the effort level", "Dec 8, 2026",
+                                                   ["product=the-tool", "account=team"], ["Admins can lock it.", "It needs 3.4."]))
+        self.assertEqual(entry["title"], "Lock the effort level")
+        self.assertEqual(entry["date"], "Dec 8, 2026")
+        self.assertEqual(entry["labels"], ["stage=ga", "product=the-tool", "account=team"])
+        self.assertIn("Generally available Dec 8, 2026\n", entry["text"])
+        self.assertIn("\nthe-tool team\n", entry["text"])                 # two labels side by side stay two words
+        self.assertIn("Admins can lock it.", entry["text"])
+        self.assertNotIn("Earlier updates", entry["text"])
+        self.assertNotIn("An older entry", entry["text"])
+
+    def test_a_label_that_stands_only_under_the_earlier_updates_is_not_the_entrys(self):
+        entry = collect.changelog_entry(entry_page("For teams only", "Dec 9, 2026", ["account=team"], ["Teams get it."]))
+        self.assertEqual(entry["labels"], ["stage=ga", "account=team"])
+
+
+class Lists(unittest.TestCase):
+    def test_a_sitemap_gives_the_pages_under_the_link_with_their_dates(self):
+        xml = sitemap({BLOG + "blog/first-post/": "2026-12-16", BLOG + "blog/second-post/": "", BLOG + "terms/": "2026-01-01",
+                       "https://elsewhere.example.org/blog/third-post/": "2026-12-01"})
+        pages = collect.sitemap_pages(xml, SOURCES["sources"][3]["pages"])
+        self.assertEqual(pages, {BLOG + "blog/first-post/": "2026-12-16", BLOG + "blog/second-post/": ""})
+
+    def test_an_all_pages_file_is_cut_into_its_pages_and_other_languages_are_left_out(self):
+        text = docs_file({"hooks": ("Hooks", "A hook runs a command."), "settings": ("Settings", "Settings live in a file.")})
+        text += "# Ajustes\nSource: https://docs.example.com/docs/es/settings\n\nEn un archivo.\n"
+        pages = collect.one_file_pages(text, "title_source", SOURCES["sources"][2]["pages"])
+        self.assertEqual(sorted(pages), [DOCS + "hooks", DOCS + "settings"])
+        self.assertEqual(pages[DOCS + "hooks"][0], "Hooks")
+        self.assertIn("A hook runs a command.", pages[DOCS + "hooks"][1])
+        self.assertNotIn("Settings live", pages[DOCS + "hooks"][1])
+
+    def test_a_file_whose_pages_open_with_a_header_block_is_cut_without_the_next_pages_menu_headings(self):
+        text = ("---\ntitle: Thinking\ndescription: How it thinks\nurl: https://docs.example.com/docs/en/thinking\n---\n\n"
+                "It thinks before it answers.\n\n# Guides\n\n## Build\n\n"
+                "---\ntitle: \"Caching\"\nurl: https://docs.example.com/docs/en/caching\n---\n\nIt keeps a prefix.\n")
+        pages = collect.one_file_pages(text, "front_matter", SOURCES["sources"][2]["pages"])
+        self.assertEqual(sorted(pages), [DOCS + "caching", DOCS + "thinking"])
+        self.assertTrue(pages[DOCS + "thinking"][1].rstrip().endswith("It thinks before it answers."))
+        self.assertEqual(pages[DOCS + "caching"][0], "Caching")
+
+
+class Days(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.pages = os.path.join(self.tmp.name, "pages")
+        self.docs = {"hooks": ("Hooks", "## What a hook is\n\nA hook runs a command.\n\n## Settings\n\n" + "\n".join(TABLE)),
+                     "review": ("Review", "A review reads the change.\n\nIt posts findings.")}
+        self.site = {}
+        self.put_docs()
+        self.site[BLOG + "sitemap.xml"] = sitemap({BLOG + "blog/first-post/": "2026-12-01"})
+        self.site[BLOG + "blog/first-post.md"] = "# First post\n\nAn article about the first thing.\n"
+        self.entries = {"lock-effort": entry_page("Lock the effort level", "Dec 8, 2026", ["product=the-tool"], ["Admins can lock it."]),
+                        "sheets": entry_page("Sheets for everyone", "Dec 9, 2026", ["product=other-tool"], ["Sheets are here."])}
+        self.resources = {"resources/guide-one": resource_page("Guide one", ["Step one.", "Step two."])}
+        self.put_site()
+        self.n = 0
+
+    def put_docs(self):
+        self.site["https://docs.example.com/docs/all.txt"] = docs_file(self.docs)
+
+    def put_site(self):
+        listed = {SITE + "changelog/" + name: "" for name in self.entries}
+        listed.update({SITE + name: "" for name in self.resources})
+        self.site[SITE + "sitemap.xml"] = sitemap(listed)
+        for name, raw in self.entries.items():
+            self.site[SITE + "changelog/" + name] = raw
+        for name, raw in self.resources.items():
+            self.site[SITE + name] = raw
+
+    def day(self, only=None):
+        self.n += 1
+        self.root = os.path.join(self.tmp.name, f"day-{self.n}")
+        return collect.run(SOURCES, self.pages, os.path.join(self.root, "day"), f"2026-12-{20 + self.n}",
+                           lambda url, limit: self.site.get(url), only)
+
+    def item(self, index, n=0):
+        with open(os.path.join(self.root, index["items"][n]["file"]), encoding="utf-8") as f:
+            return f.read()
+
+    def test_a_links_first_run_keeps_its_pages_and_sends_nothing(self):
+        index = self.day()
+        self.assertEqual(index["items"], [])
+        self.assertTrue(all(line["first_run"] for line in index["links"].values()))
+        self.assertEqual(index["links"]["S6"]["pages_read"], 2)
+        kept = collect.read_pages(self.pages, "S6")
+        self.assertEqual(kept[DOCS + "hooks"]["title"], "Hooks")
+        self.assertIn("A hook runs a command.", kept[DOCS + "hooks"]["text"])
+
+    def test_a_day_with_no_change_sends_nothing(self):
+        self.day()
+        index = self.day()
+        self.assertEqual(index["items"], [])
+        self.assertEqual([line["first_run"] for line in index["links"].values()], [False] * 4)
+        self.assertEqual(sum(line["new"] + line["changed"] for line in index["links"].values()), 0)
+
+    def test_a_new_page_is_sent_whole(self):
+        self.day()
+        self.docs["goals"] = ("Goals", "## Set a goal\n\nA goal says when the work is done.\n\nRun `/goal` to set one.")
+        self.put_docs()
+        index = self.day()
+        self.assertEqual([(i["url"], i["change"]) for i in index["items"]], [(DOCS + "goals", "new page")])
+        text = self.item(index)
+        self.assertIn("# Goals\nSource: " + DOCS + "goals", text)
+        self.assertIn("A goal says when the work is done.", text)
+        self.assertIn("Run `/goal` to set one.", text)
+
+    def test_a_changed_page_is_sent_as_its_new_paragraphs_under_their_headings(self):
+        self.day()
+        title, body = self.docs["hooks"]
+        self.docs["hooks"] = (title, body.replace("A hook runs a command.", "A hook runs a command.\n\nA hook stops after ten minutes."))
+        self.put_docs()
+        index = self.day()
+        self.assertEqual([(i["url"], i["change"]) for i in index["items"]], [(DOCS + "hooks", "changed page")])
+        text = self.item(index).split("\n----\n")[1]
+        self.assertIn("Only the paragraphs that are new or changed follow", text)
+        self.assertIn("## What a hook is\n\nA hook stops after ten minutes.", text)
+        self.assertNotIn("A hook runs a command.", text)
+        self.assertNotIn("option7", text)
+        self.assertEqual(index["links"]["S6"]["changed"], 1)
+
+    def test_one_changed_row_comes_with_its_tables_header_and_not_with_the_whole_table(self):
+        self.day()
+        title, body = self.docs["hooks"]
+        self.docs["hooks"] = (title, body.replace("Does thing number 7.", "Does thing number 7, and since 3.4 also 8."))
+        self.put_docs()
+        text = self.item(self.day()).split("\n----\n")[1]
+        self.assertIn("## Settings\n\n" + TABLE[0] + "\n" + TABLE[1] + "\n| option7 | Does thing number 7, and since 3.4 also 8. |", text)
+        self.assertNotIn("option6", text)
+        self.assertNotIn("option8 ", text)
+
+    def test_text_that_already_stood_on_another_page_is_not_new(self):
+        self.day()
+        title, body = self.docs["review"]
+        self.docs["review"] = (title, body + "\n\nA hook runs a command.")          # it stands on the hooks page
+        self.put_docs()
+        self.assertEqual(self.day()["items"], [])
+
+    def test_the_same_new_paragraph_on_two_pages_is_sent_once(self):
+        self.day()
+        for name in ("hooks", "review"):
+            title, body = self.docs[name]
+            self.docs[name] = (title, body + "\n\nFrom 3.5 on, both need the new sign-in.")
+        self.put_docs()
+        index = self.day()
+        self.assertEqual(len(index["items"]), 1)
+        self.assertIn("From 3.5 on, both need the new sign-in.", self.item(index))
+
+    def test_a_new_page_that_mostly_repeats_known_text_is_sent_as_its_unseen_part(self):
+        self.day()
+        self.docs["hooks-reference"] = ("Hooks reference", "## Settings\n\n" + "\n".join(TABLE) + "\n\nOnly this line is new.")
+        self.put_docs()
+        index = self.day()
+        text = self.item(index).split("\n----\n")[1]
+        self.assertEqual(index["items"][0]["change"], "new page")
+        self.assertIn("This page is new. Most of it stands word for word on other pages", text)
+        self.assertIn("Only this line is new.", text)
+        self.assertNotIn("option7", text)
+
+    def test_a_page_that_could_not_be_opened_today_is_not_gone_and_is_not_new_tomorrow(self):
+        self.resources["resources/guide-two"] = resource_page("Guide two", ["Another step."])
+        self.resources["resources/guide-three"] = resource_page("Guide three", ["A third step."])
+        self.put_site()
+        self.day()
+        kept = self.site.pop(SITE + "resources/guide-two")
+        index = self.day()
+        self.assertEqual((index["links"]["S8"]["not_read"], index["links"]["S8"]["no_longer_listed"]), (1, 0))
+        self.assertEqual(index["items"], [])
+        self.site[SITE + "resources/guide-two"] = kept
+        self.assertEqual(self.day()["items"], [])
+
+    def test_a_link_that_lists_far_fewer_pages_than_it_did_is_left_alone_and_reported(self):
+        for n in range(8):
+            self.docs[f"page-{n}"] = (f"Page {n}", f"Paragraph of page {n}.")
+        self.put_docs()
+        self.day()
+        whole = dict(self.docs)
+        self.docs = {"hooks": whole["hooks"], "review": (whole["review"][0], "Everything else vanished.")}
+        self.put_docs()
+        index = self.day()
+        self.assertIn("left alone today", index["links"]["S6"]["problem"])
+        self.assertEqual(index["items"], [])
+        self.docs = whole
+        self.put_docs()
+        self.assertEqual(self.day()["items"], [])                # nothing was forgotten, so nothing is new
+
+    def test_a_link_that_cannot_be_opened_is_reported_and_the_others_are_still_collected(self):
+        self.day()
+        del self.site["https://docs.example.com/docs/all.txt"]
+        self.resources["resources/guide-one"] = resource_page("Guide one", ["Step one.", "Step two.", "Step three is new."])
+        self.put_site()
+        index = self.day()
+        self.assertIn("could not be opened", index["links"]["S6"]["problem"])
+        self.assertEqual([i["url"] for i in index["items"]], [SITE + "resources/guide-one"])
+        self.assertIn("NOT COMPARED", "\n".join(collect.public_lines(index)))
+
+    def test_a_changelog_entry_without_one_of_the_owners_labels_is_kept_but_not_sent(self):
+        self.day()
+        self.entries["slides"] = entry_page("Slides for teams", "Dec 12, 2026", ["product=other-tool", "account=team"], ["Slides are here."])
+        self.put_site()
+        index = self.day()
+        self.assertEqual(index["items"], [])
+        self.assertEqual(collect.read_pages(self.pages, "changelog")[SITE + "changelog/slides"]["labels"],
+                         ["stage=ga", "product=other-tool", "account=team"])
+
+    def test_a_changelog_entry_with_one_of_the_owners_labels_is_sent_with_its_date_and_labels(self):
+        self.day()
+        self.entries["new-flag"] = entry_page("A new flag", "Dec 12, 2026", ["product=other-tool", "account=individual"],
+                                              ["The flag <code>--fast</code> needs 3.6 or later."])
+        self.put_site()
+        index = self.day()
+        self.assertEqual([(i["url"], i["page_date"], i["source"]) for i in index["items"]],
+                         [(SITE + "changelog/new-flag", "Dec 12, 2026", "Example changelog")])
+        text = self.item(index)
+        self.assertIn("Labels: stage=ga, product=other-tool, account=individual", text)
+        self.assertIn("The flag `--fast` needs 3.6 or later.", text)
+        self.assertNotIn("Earlier updates", text)
+
+    def test_a_changelog_entry_whose_words_changed_is_sent_as_its_new_paragraph(self):
+        self.day()
+        self.entries["lock-effort"] = entry_page("Lock the effort level", "Dec 8, 2026", ["product=the-tool"],
+                                                 ["Admins can lock it.", "The lock needs 3.4 or later."])
+        self.put_site()
+        index = self.day()
+        self.assertEqual([i["change"] for i in index["items"]], ["changed page"])
+        self.assertIn("The lock needs 3.4 or later.", self.item(index))
+
+    def test_an_item_has_the_header_lines_the_reader_was_tested_with_and_the_checks_can_open_it(self):
+        self.day()
+        self.docs["goals"] = ("Goals", "A goal says when the work is done.")
+        self.put_docs()
+        index = self.day()
+        head = self.item(index).split("\n\n----\n\n")[0].split("\n")
+        self.assertEqual(head, ["Item: 01", "Source: Example docs", "URL: " + DOCS + "goals", "Title: Goals",
+                                "Page date: none", "Change: new page"])
+        self.assertEqual(index["items"][0], {"item": "01", "file": "day/items/01-example-docs--goals.md",
+                                             "source": "Example docs", "url": DOCS + "goals", "title": "Goals",
+                                             "page_date": "none", "change": "new page",
+                                             "characters": index["items"][0]["characters"]})
+        snap = checks.Snapshot(self.root)
+        self.assertIn("A goal says when the work is done.", snap.page("01"))
+        finding = {"id": "F01", "item": "01", "url": DOCS + "goals", "page_date": "none", "heading": "Goals",
+                   "kind": "fact", "what_changed": "A goal says when the work is done.",
+                   "page_words": ["A goal says when the work is done."], "details": ["/goal"]}
+        result = checks.check_findings({"day": index["day"], "items": [{"item": "01", "main_point": "Goals exist."}],
+                                        "findings": [finding]}, snap)
+        self.assertEqual((result["problems"], result["notes"]), ([], []))
+
+    def test_an_article_is_read_from_its_plain_text_twin_and_dated_by_the_sitemap(self):
+        self.day()
+        self.site[BLOG + "sitemap.xml"] = sitemap({BLOG + "blog/first-post/": "2026-12-01", BLOG + "blog/second-post/": "2026-12-16"})
+        self.site[BLOG + "blog/second-post.md"] = "# Second post\n\nTen practices for long sessions.\n"
+        index = self.day()
+        self.assertEqual([(i["url"], i["title"], i["page_date"]) for i in index["items"]],
+                         [(BLOG + "blog/second-post/", "Second post", "2026-12-16")])
+
+    def test_asking_for_some_links_leaves_the_others_untouched(self):
+        self.day(only={"S6"})
+        self.assertEqual(sorted(os.listdir(self.pages)), ["S6"])
+        index = self.day()
+        self.assertFalse(index["links"]["S6"]["first_run"])
+        self.assertTrue(index["links"]["S8"]["first_run"])
+
+    def test_the_public_lines_hold_counts_and_no_address_and_no_words_of_a_page(self):
+        self.day()
+        self.docs["goals"] = ("Goals", "A goal says when the work is done.")
+        self.put_docs()
+        lines = "\n".join(collect.public_lines(self.day()))
+        self.assertIn("links S6: 3 pages read, 1 new, 0 changed, 0 not read, 0 no longer listed", lines)
+        self.assertIn("collected: 1 items for the reader", lines)
+        for hidden in ("example.com", "Goals", "goal says"):
+            self.assertNotIn(hidden, lines)
+
+
+class CommandLine(unittest.TestCase):
+    def test_a_day_is_collected_once(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = os.path.join(tmp, "day")
+            os.makedirs(out)
+            with open(os.path.join(out, "index.json"), "w") as f:
+                f.write("{}")
+            sources = os.path.join(tmp, "sources.json")
+            with open(sources, "w") as f:
+                json.dump(SOURCES, f)
+            with self.assertRaises(SystemExit) as stopped, contextlib.redirect_stdout(io.StringIO()):
+                collect.main(["--sources", sources, "--pages", os.path.join(tmp, "pages"), "--out", out, "--day", "2026-12-22"])
+            self.assertIn("already collected", str(stopped.exception))
+
+    def test_the_owners_reading_list_names_nine_links_and_every_one_can_be_collected(self):
+        with open(os.path.join(HERE, "sources.json"), encoding="utf-8") as f:
+            sources = json.load(f)
+        self.assertEqual([s["id"] for s in sources["sources"]], [f"S{n}" for n in range(1, 10)])
+        for s in sources["sources"]:
+            self.assertIn(s["kind"], ("changelog", "one_file", "sitemap"))
+            if s["kind"] == "one_file":
+                self.assertIn(s["format"], collect._STARTS)
+            if s["kind"] != "changelog":
+                self.assertTrue(s["name"] and s["short"] and s["pages"].startswith("^https://"))
+
+
+
+class _Answer:
+    def __init__(self, url, data, status=200):
+        self._url, self._data, self.status = url, data, status
+
+    def geturl(self):
+        return self._url
+
+    def read(self, n):
+        return self._data[:n]
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+class Fetch(unittest.TestCase):
+    """`urlopen` is replaced, so no test opens a real address."""
+
+    def setUp(self):
+        self.asked, self.ends_at = [], None
+        real = collect.urllib.request.urlopen
+
+        def fake(request, timeout=None):
+            self.asked.append(request.full_url)
+            return _Answer(self.ends_at or request.full_url, b"x" * 500)
+
+        collect.urllib.request.urlopen = fake
+        self.addCleanup(setattr, collect.urllib.request, "urlopen", real)
+
+    def test_a_page_from_a_site_named_is_fetched(self):
+        self.assertEqual(collect.fetch("https://docs.example.com/docs/all.txt", 1000, {"docs.example.com"}), b"x" * 500)
+
+    def test_a_page_is_fetched_only_over_https(self):
+        self.assertIsNone(collect.fetch("http://docs.example.com/docs/all.txt", 1000, {"docs.example.com"}))
+        self.assertEqual(self.asked, [])
+
+    def test_a_page_of_another_site_is_never_asked_for(self):
+        self.assertIsNone(collect.fetch("https://elsewhere.example.org/docs/all.txt", 1000, {"docs.example.com"}))
+        self.assertEqual(self.asked, [])
+
+    def test_an_answer_that_was_sent_on_to_another_site_is_refused(self):
+        self.ends_at = "https://elsewhere.example.org/landing"
+        self.assertIsNone(collect.fetch("https://docs.example.com/docs/all.txt", 1000, {"docs.example.com"}))
+
+    def test_an_answer_larger_than_the_limit_is_refused(self):
+        self.assertIsNone(collect.fetch("https://docs.example.com/docs/all.txt", 499, {"docs.example.com"}))
+
+
+if __name__ == "__main__":
+    unittest.main()
