@@ -1,0 +1,115 @@
+# Collects, each morning, what is new under the links of the owner's reading list (ai-watch/sources.json), with
+# the watch's collector (ai-watch/collect.py). No model is involved, so this job spends none of the owner's API
+# credit: it opens the pages, compares each one with the text kept from the last time, and keeps the day's new
+# paragraphs and every changed page in the private repository `ai-watch`. The agents that read the day's items
+# are a later job.
+#
+# A run left to work alone (the owner's rule): it is finished when the day's folder is on the private
+# repository's main branch; it checks itself with the collector's tests before it opens a page; it touches
+# nothing but that repository's `pages/` and `days/<day>/`; it stops after 30 minutes; and its last line is its
+# problem report. A link that could not be compared once is reported and compared again the next morning; the
+# same link on two days running fails the run.
+#
+# This log is public. It shows counts and passed or failed, never an address, a page's words or a key. The
+# key is this repository's secret AI_WATCG_GITHUB_TOKEN (spelled as the owner stored it, and kept at the
+# owner's request); it opens only the repository `ai-watch`.
+name: "AI watch: collect what is new"
+on:
+  schedule:
+    # 01:17 UTC, a little before 7 in the morning where the owner works. GitHub starts scheduled jobs late
+    # when it is busy, and busiest at the top of an hour.
+    - cron: "17 1 * * *"
+  workflow_dispatch:
+    inputs:
+      only:
+        description: "Collect only these links of the reading list, by id, separated by commas (empty: all). The day then counts as collected, and the other links wait for the next morning."
+        required: false
+        default: ""
+concurrency:
+  group: ai-watch-collect
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  collect:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    env:
+      DATA_REPOSITORY: ${{ github.repository_owner }}/ai-watch
+      ASKED_ONLY: ${{ inputs.only }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - name: Test the collector with made-up pages
+        run: python3 -m unittest ai-watch/test_collector.py ai-watch/test_save.py
+      - name: Fetch the private repository
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          repository: ${{ env.DATA_REPOSITORY }}
+          token: ${{ secrets.AI_WATCG_GITHUB_TOKEN }}
+          path: data
+          fetch-depth: 0
+      - name: Collect what is new under the owner's links
+        run: |
+          if [[ ! "$ASKED_ONLY" =~ ^[A-Za-z0-9,]{0,80}$ ]]; then echo "the links asked for are not plain ids"; exit 1; fi
+          day=$(date -u +%F)
+          echo "DAY=$day" >> "$GITHUB_ENV"
+          if [ -e "data/days/$day/day/index.json" ]; then
+            # A day is collected once: a second run would send the reader nothing new and only move the pages.
+            echo "today was collected already, so this run collects nothing"
+            echo "Problem report: none" > "$RUNNER_TEMP/said.txt"
+            echo "CODE=done" >> "$GITHUB_ENV"
+            exit 0
+          fi
+          args=(--sources ai-watch/sources.json --pages data/pages --out "data/days/$day/day" --day "$day" --earlier data/days)
+          if [ -n "$ASKED_ONLY" ]; then args+=(--only "$ASKED_ONLY"); fi
+          # The collector's own lines are counts. Anything else it says (a failure's words can repeat a page's
+          # text) goes to a file that is kept in the private repository, never to this log.
+          code=0
+          python3 ai-watch/collect.py "${args[@]}" > "$RUNNER_TEMP/said.txt" 2> "$RUNNER_TEMP/stopped.txt" || code=$?
+          echo "CODE=$code" >> "$GITHUB_ENV"
+          case "$code" in
+            0|3|4) sed '$d' "$RUNNER_TEMP/said.txt" ;;   # the counts; its last line, the problem report, ends the run
+            *) echo "the collector stopped before it finished" ;;
+          esac
+      - name: Keep the day's pages and items in the private repository
+        if: env.CODE != 'done'
+        run: |
+          case "$CODE" in
+            0|3|4) git -C data add pages "days/$DAY" ;;
+            *)
+              # Nothing half-collected is kept: only what the collector said when it stopped.
+              mkdir -p "data/days/$DAY"
+              cp "$RUNNER_TEMP/stopped.txt" "data/days/$DAY/collector-stopped.txt"
+              git -C data add "days/$DAY/collector-stopped.txt" ;;
+          esac
+          kept=$(bash ai-watch/save.sh data "Collected $DAY" "collected-unsaved/$GITHUB_RUN_ID") || true
+          echo "the day in the private repository: $kept"
+          echo "KEPT=$kept" >> "$GITHUB_ENV"
+      - name: Say how the run went
+        if: always()
+        run: |
+          # The run's last line is its problem report. The run fails when the day is not on the private
+          # repository's main branch, when the collector stopped, or when a link was not compared on two days running.
+          case "${CODE:-none}/${KEPT:-}" in
+            done/*)
+              tail -n 1 "$RUNNER_TEMP/said.txt" ;;
+            [034]/"saved: "[0-9]*)
+              tail -n 1 "$RUNNER_TEMP/said.txt"
+              if [ "$CODE" = 4 ]; then exit 1; fi ;;
+            [034]/*)
+              echo "Problem report: the day was collected but is not on the private repository's main branch (${KEPT:-the step that keeps it did not run}). The next run compares with the pages kept before today, so today's items come again then."
+              exit 1 ;;
+            none/*)
+              echo "Problem report: the run stopped before the collector started, at the step marked failed above. Nothing was collected and nothing was changed."
+              exit 1 ;;
+            */"saved: "[0-9]*)
+              echo "Problem report: the collector stopped before it finished, and nothing of today was kept. What it said is in the private repository, in the day's folder. The next run compares with the pages kept before today."
+              exit 1 ;;
+            *)
+              echo "Problem report: the collector stopped before it finished, and what it said could not be kept either (${KEPT:-the step that keeps it did not run}). Nothing of today was kept."
+              exit 1 ;;
+          esac
