@@ -45,7 +45,7 @@ ROLE_ORDER = ("reader", "judge", "second")
 DAY_NAME = re.compile(r"\d{4}-\d{2}-\d{2}")
 LINK_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,80}")
 WAITING = "waiting_for_reader"
-TRIES = 2          # a part whose run stopped halfway this many times is not sent again: its runs said why
+TRIES = 2          # a part whose run was stopped from outside this many times is not sent again
 KICKOFF = {
     "reader": "Today's material is in the repository at {mount}: `day/index.json` lists the items and where each "
               "one's text is. Do your work as your instructions say.",
@@ -135,15 +135,15 @@ def runs_of(day_dir):
 
 
 def items_read(day_dir):
-    """The items of a day that are done: read by a reader whose findings checks.py could read, in a run whose
-    every session ended by itself. A run stopped halfway (cancelled, out of time, a session that could not
-    start) leaves its items for the next run, up to TRIES runs; then they are not sent again."""
+    """The items of a day that are done: read by a reader whose findings checks.py could read, in a run that
+    went through its steps. A run stopped from outside after its reader (the job cancelled or out of time)
+    leaves its items for the next run, up to TRIES runs; then they are not sent again."""
     done, tries = set(), {}
     for _, started, result in runs_of(day_dir):
         if not isinstance(result, dict) or not result.get("reader_read"):
             continue
         items = [i for i in started.get("items", []) if isinstance(i, str)]
-        if result.get("finished"):
+        if result.get("ran_to_end"):
             done.update(items)
         for i in items:
             tries[i] = tries.get(i, 0) + 1
@@ -273,16 +273,17 @@ def run_part(ctx, run_role, result=None):
     """Run the three roles on the part in ctx["part"]. `run_role(entry, folder, out_dir)` runs one session on
     the folder's content and returns its facts (files in out_dir/outputs). Fills and returns `result`, and
     writes it to out/result.json before and after every session, so that what a run spent is known even when
-    it stops. Its items count as read only when it went to its end (`finished`)."""
+    it stops. Its items count as read only when the run went through its steps (`ran_to_end`)."""
     checks, carry = _module("checks"), ctx["carry"]
     part, out, entries = ctx["part"], ctx["out"], {e["role"]: e for e in ctx["entries"]}
     if result is None:
         result = {}
-    result.update({"costs": {}, "ends": {}, "counts": {}, "problems": [], "reader_read": False, "finished": False})
+    result.update({"costs": {}, "ends": {}, "counts": {}, "problems": [], "reader_read": False, "ran_to_end": False})
     try:
         _run_roles(ctx, run_role, result, checks, carry, part, out, entries)
-        # Only a run whose every session ended by itself counts its items as read (items_read).
-        result["finished"] = all(end == "end_turn" for end in result["ends"].values())
+        # The run went through its steps: its items are read (items_read). A session that ended early is in
+        # the problem report with what it left undone; sending the items again would repeat what did hold.
+        result["ran_to_end"] = True
     finally:
         _dump(os.path.join(out, "result.json"), result)
     return result
@@ -326,6 +327,9 @@ def _run_roles(ctx, run_role, result, checks, carry, part, out, entries):
     _dump(os.path.join(out, "judge", "checked.json"), dict(check, filing=filing))
     records = accepted_only(records, check, "finding")
     result["counts"]["records"] = [len(records), len(findings)]
+    if len(records) < len(findings):
+        result["problems"].append(f"{len(findings) - len(records)} findings have no record that held; they are "
+                                  "in the run's folder and are not judged again")
     if not records:
         result["problems"].append("no record of the judge held")
         return result
@@ -338,6 +342,9 @@ def _run_roles(ctx, run_role, result, checks, carry, part, out, entries):
     _dump(os.path.join(out, "second", "checked.json"), check)
     verdicts = accepted_only(verdicts_doc.get("verdicts") or [], check, "finding")
     result["counts"]["verdicts"] = [len(verdicts), len(records)]
+    if len(verdicts) < len(records):
+        result["problems"].append(f"{len(records) - len(verdicts)} records have no verdict that held, so carry.py "
+                                  "holds them")
     result["outcomes"] = {}
     for r in records:
         result["outcomes"][r["outcome"]] = result["outcomes"].get(r["outcome"], 0) + 1
@@ -383,8 +390,12 @@ def public_summary(result, started):
 def problem_report(result):
     if not result["problems"]:
         return "Problem report: none"
-    return "Problem report: " + "; ".join(result["problems"]) + \
-        ". What was read is kept in the private repository; items a reader did not read come again next run."
+    again = "" if result.get("ran_to_end") or not result.get("reader_read") else \
+        " The run stopped before its end, so its items come again next run."
+    if not result.get("reader_read"):
+        again = " No reader's findings were kept, so its items come again next run."
+    return "Problem report: " + "; ".join(result["problems"]) + ". What the run wrote is kept in the private " \
+        "repository." + again
 
 
 # ------------------------------------------------------------------ the real sessions
@@ -515,7 +526,10 @@ def main(argv=None):
         for name, link in links:
             if isinstance(link, dict):
                 tries = int(link.get("tries") or 0) + 1
-                state = "read" if result.get("finished") else ("given_up" if tries >= TRIES else WAITING)
+                state = "read" if result.get("ran_to_end") else ("given_up" if tries >= TRIES else WAITING)
+                if state == "given_up":
+                    result["problems"].append(f"the owner's link {name} stopped a run {tries} times and is not "
+                                              "sent again")
                 _dump(os.path.join(args.data, "links", name, "link.json"),
                       dict(link, state=state, tries=tries, last_run=os.path.relpath(home, args.data)))
     _dump(os.path.join(home, "result.json"), result)

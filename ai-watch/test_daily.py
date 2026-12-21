@@ -52,7 +52,7 @@ class Queue(unittest.TestCase):
         folder = os.path.join(self.data, "days", day, "watch", stamp)
         put(os.path.join(folder, "started.json"), {"day": day, "items": items, "links": [],
                                                    "caps": caps or {"reader": 100, "judge": 300, "second": 100}})
-        put(os.path.join(folder, "result.json"), {"reader_read": read, "finished": finished, "costs": costs or {},
+        put(os.path.join(folder, "result.json"), {"reader_read": read, "ran_to_end": finished, "costs": costs or {},
                                                   "ends": ends or {}})
 
     def test_a_day_before_the_start_day_is_never_sent(self):
@@ -223,7 +223,7 @@ class RunPart(unittest.TestCase):
 
     def test_the_three_roles_run_in_order_each_with_only_its_material(self):
         result = self.go()
-        self.assertTrue(result["finished"])
+        self.assertTrue(result["ran_to_end"])
         self.assertEqual(self.ran, [("reader", ["day"]), ("judge", ["day", "findings", "places"]),
                                     ("second", ["day", "places", "records"])])
         self.assertEqual(result["costs"], {"reader": 10, "judge": 10, "second": 10})
@@ -278,10 +278,10 @@ class RunPart(unittest.TestCase):
         with open(os.path.join(self.out, "result.json"), encoding="utf-8") as f:
             saved = json.load(f)
         self.assertTrue(saved["reader_read"])
-        self.assertFalse(saved["finished"])
+        self.assertFalse(saved["ran_to_end"])
         self.assertEqual(saved["costs"], {"reader": 5, "judge": 5, "second": 5})
 
-    def test_a_judge_that_ran_out_of_time_leaves_the_run_unfinished(self):
+    def test_a_judge_that_ran_out_of_time_says_what_it_left_and_is_not_repeated(self):
         sys.modules["checks"] = StubChecks()
 
         def run_role(entry, folder, out_dir):
@@ -292,7 +292,10 @@ class RunPart(unittest.TestCase):
         result = daily.run_part({"part": self.part, "out": self.out, "entries": daily.read_plan(PLAN),
                                  "carry": lambda *a: {}}, run_role)
         self.assertTrue(result["reader_read"])
-        self.assertFalse(result["finished"])
+        self.assertTrue(result["ran_to_end"])
+        self.assertIn("the judge ended ran_out_of_time", result["problems"])
+        self.assertIn("2 findings have no record that held; they are in the run's folder and are not judged again",
+                      result["problems"])
 
     def test_the_owners_lines_carry_the_second_readers_word(self):
         self.go()
@@ -300,6 +303,18 @@ class RunPart(unittest.TestCase):
             lines = json.load(f)
         self.assertEqual(lines[0], {"finding": "F01", "outcome": "fix_now", "second_reader": "stands",
                                     "line": "One line."})
+
+
+class Report(unittest.TestCase):
+    def test_a_run_that_went_to_its_end_does_not_promise_its_items_again(self):
+        said = daily.problem_report({"problems": ["the judge ended ran_out_of_time"], "reader_read": True,
+                                     "ran_to_end": True})
+        self.assertNotIn("come again", said)
+
+    def test_a_run_stopped_before_its_end_says_its_items_come_again(self):
+        said = daily.problem_report({"problems": ["the run stopped (RuntimeError)"], "reader_read": True,
+                                     "ran_to_end": False})
+        self.assertIn("its items come again next run", said)
 
 
 class Reserve(unittest.TestCase):
