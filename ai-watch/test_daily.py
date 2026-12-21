@@ -48,11 +48,11 @@ class Queue(unittest.TestCase):
         put(os.path.join(self.data, "links", "2026-12-21", name, "link.json"),
             {"link": "https://www.anthropic.com/x", "state": state})
 
-    def run_on(self, day, stamp, items, read, caps=None, costs=None):
+    def run_on(self, day, stamp, items, read, caps=None, costs=None, ends=None):
         folder = os.path.join(self.data, "days", day, "watch", stamp)
         put(os.path.join(folder, "started.json"), {"day": day, "items": items, "links": [],
                                                    "caps": caps or {"reader": 100, "judge": 300, "second": 100}})
-        put(os.path.join(folder, "result.json"), {"reader_read": read, "costs": costs or {}})
+        put(os.path.join(folder, "result.json"), {"reader_read": read, "costs": costs or {}, "ends": ends or {}})
 
     def test_a_day_before_the_start_day_is_never_sent(self):
         self.day("2026-12-21", [10])
@@ -96,10 +96,22 @@ class Queue(unittest.TestCase):
         self.link("opus", 10, state="read")
         self.assertEqual(daily.next_part(self.data, "2026-12-22", 1000), (None, [], []))
 
-    def test_a_cost_not_known_counts_the_whole_cap(self):
-        self.run_on("2026-12-22", "2026-12-22T020000Z", ["01"], read=True, costs={"reader": 40})
-        self.run_on("2026-12-22", "2026-11-30T020000Z", ["01"], read=True, costs={"reader": 40})
-        self.assertEqual(daily.month_spent(self.data, "2026-12"), 40 + 300 + 100)
+    def test_a_role_that_started_with_no_known_cost_counts_its_whole_cap(self):
+        self.run_on("2026-12-22", "2026-12-22T020000Z", ["01"], read=True, costs={"reader": 40},
+                    ends={"reader": "end_turn", "judge": "lost_contact"})
+        self.run_on("2026-12-22", "2026-11-30T020000Z", ["01"], read=True, costs={"reader": 40},
+                    ends={"reader": "end_turn"})
+        self.assertEqual(daily.month_spent(self.data, "2026-12"), 40 + 300)
+
+    def test_a_role_that_never_started_costs_nothing(self):
+        self.run_on("2026-12-22", "2026-12-22T020000Z", ["01"], read=True, costs={"reader": 40},
+                    ends={"reader": "end_turn"})
+        self.assertEqual(daily.month_spent(self.data, "2026-12"), 40)
+
+    def test_a_run_without_a_result_counts_every_cap(self):
+        self.run_on("2026-12-22", "2026-12-22T020000Z", ["01"], read=True)
+        os.remove(os.path.join(self.data, "days", "2026-12-22", "watch", "2026-12-22T020000Z", "result.json"))
+        self.assertEqual(daily.month_spent(self.data, "2026-12"), 500)
 
     def test_a_link_becomes_an_item_with_the_collectors_header(self):
         self.link("opus", 10)
@@ -145,7 +157,9 @@ class StubChecks:
         return self._result([f["id"] for f in doc["findings"]])
 
     def join_record_files(self, docs, findings):
-        return [d for d in docs.values() if d], []
+        problems = [{"id": d["finding"], "code": "record_in_wrong_file"} for n, d in docs.items()
+                    if d and n != f"record-{d['finding']}.json"]
+        return [d for d in docs.values() if d], problems
 
     def check_records(self, records, findings, snap):
         return self._result([r["finding"] for r in records])
@@ -170,6 +184,7 @@ class RunPart(unittest.TestCase):
                                                       {"finding": "F02", "verdict": "stands"}]}},
         }
         self.saved = sys.modules.get("checks")
+        self.carry_says = {"carried": 1, "held": 0, "for_threads": 0}
 
     def tearDown(self):
         shutil.rmtree(self.tmp)
@@ -189,7 +204,7 @@ class RunPart(unittest.TestCase):
 
         def carry(*args):
             self.carried.append(args)
-            return {"carried": 1, "held": 0, "for_threads": 0}
+            return self.carry_says
 
         ctx = {"part": self.part, "out": self.out, "entries": daily.read_plan(PLAN), "carry": carry}
         return daily.run_part(ctx, run_role)
@@ -219,6 +234,36 @@ class RunPart(unittest.TestCase):
         result = self.go()
         self.assertFalse(result["reader_read"])
         self.assertEqual([r for r, _ in self.ran], ["reader"])
+
+    def test_a_record_in_a_file_named_after_another_finding_is_not_carried(self):
+        self.writes["judge"] = {"record-F01.json": self.writes["judge"]["record-F01.json"],
+                                "record-F09.json": self.writes["judge"]["record-F02.json"]}
+        result = self.go()
+        self.assertEqual(sorted(os.listdir(os.path.join(self.out, "accepted"))), ["record-F01.json"])
+        self.assertIn("1 records were in a file named after another finding", result["problems"])
+
+    def test_a_carry_that_stopped_is_a_problem_of_the_run(self):
+        self.carry_says = {"error": "carry.py stopped, so nothing was sorted into carried, held or for threads"}
+        result = self.go()
+        self.assertIn(self.carry_says["error"], result["problems"])
+
+    def test_what_the_reader_read_is_kept_when_a_later_step_stops(self):
+        def broken(*args):
+            raise RuntimeError("a later step broke")
+        sys.modules["checks"] = StubChecks()
+        result = {}
+        def run_role(entry, folder, out_dir):
+            for name, doc in self.writes[entry["role"]].items():
+                put(os.path.join(out_dir, "outputs", name), doc)
+            return {"end": "end_turn", "cost_cents": 5}
+
+        with self.assertRaises(RuntimeError):
+            daily.run_part({"part": self.part, "out": self.out, "entries": daily.read_plan(PLAN), "carry": broken},
+                           run_role, result)
+        with open(os.path.join(self.out, "result.json"), encoding="utf-8") as f:
+            saved = json.load(f)
+        self.assertTrue(saved["reader_read"])
+        self.assertEqual(saved["costs"]["reader"], 5)
 
     def test_the_owners_lines_carry_the_second_readers_word(self):
         self.go()

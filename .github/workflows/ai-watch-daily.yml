@@ -103,7 +103,9 @@ jobs:
       - name: Save what the sessions wrote into the private repository
         if: always() && env.RUN != ''
         run: |
-          git -C data add "$RUN" links
+          git -C data add -A -- "$RUN"
+          # links/ exists only once the owner has handed over a link.
+          if [ -d data/links ]; then git -C data add -A -- links; fi
           kept=$(bash ai-watch/save.sh data "AI watch: read ${RUN##*/}" "watch-unsaved/$GITHUB_RUN_ID") || true
           echo "the run in the private repository: $kept"
           echo "KEPT=$kept" >> "$GITHUB_ENV"

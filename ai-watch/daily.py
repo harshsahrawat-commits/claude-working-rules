@@ -193,7 +193,8 @@ def next_part(data, start_day, max_characters):
 # ------------------------------------------------------------------ money
 
 def month_spent(data, month):
-    """Cents this month's earlier runs cost; a role whose cost is not known counts its whole cap."""
+    """Cents this month's earlier runs cost. A role that started with no known cost counts its whole cap, and a
+    run with no result.json counts every cap; a role that never started counts nothing."""
     total = 0
     root = os.path.join(data, "days")
     folders = [os.path.join(root, d) for d in sorted(os.listdir(root))] if os.path.isdir(root) else []
@@ -202,9 +203,15 @@ def month_spent(data, month):
             if not name.startswith(month):
                 continue
             caps = started.get("caps", {}) if isinstance(started.get("caps"), dict) else {}
-            costs = result.get("costs", {}) if isinstance(result, dict) and isinstance(result.get("costs"), dict) else {}
+            if not isinstance(result, dict):        # no result: the run may have spent every cap
+                total += sum(c for c in caps.values() if isinstance(c, int))
+                continue
+            costs = result.get("costs") if isinstance(result.get("costs"), dict) else {}
+            ends = result.get("ends") if isinstance(result.get("ends"), dict) else {}
             for role, cap in caps.items():
-                cost = costs.get(role, cap)
+                if role not in ends:                # the role never started: nothing was spent on it
+                    continue
+                cost = costs.get(role)
                 total += cost if isinstance(cost, int) and not isinstance(cost, bool) else cap
     return total
 
@@ -254,20 +261,26 @@ def accepted_only(listed, check, key):
 
 # ------------------------------------------------------------------ one run
 
-def run_part(ctx, run_role):
+def run_part(ctx, run_role, result=None):
     """Run the three roles on the part in ctx["part"]. `run_role(entry, folder, out_dir)` runs one session on
-    the folder's content and returns its facts (files in out_dir/outputs). Returns the run's result."""
+    the folder's content and returns its facts (files in out_dir/outputs). Fills and returns `result`, and
+    writes it to out/result.json after every session, so that a run that stops later keeps what was read."""
     checks, carry = _module("checks"), ctx["carry"]
     part, out, entries = ctx["part"], ctx["out"], {e["role"]: e for e in ctx["entries"]}
-    result = {"costs": {}, "ends": {}, "counts": {}, "problems": [], "reader_read": False}
+    if result is None:
+        result = {}
+    result.update({"costs": {}, "ends": {}, "counts": {}, "problems": [], "reader_read": False})
 
     def session(role, folder):
+        result["ends"][role] = "starting"        # counted against the month's cap from here on
+        _dump(os.path.join(out, "result.json"), result)
         facts = run_role(entries[role], folder, os.path.join(out, role))
         result["ends"][role] = facts.get("end")
         if facts.get("cost_cents") is not None:
             result["costs"][role] = facts["cost_cents"]
         if facts.get("end") not in ("end_turn",):
             result["problems"].append(f"the {role} ended {facts.get('end')}")
+        _dump(os.path.join(out, "result.json"), result)
         return os.path.join(out, role, "outputs")
 
     snap = checks.Snapshot(part)
@@ -277,6 +290,7 @@ def run_part(ctx, run_role):
         result["problems"].append("the reader wrote no findings file that can be read")
         return result
     result["reader_read"] = True
+    _dump(os.path.join(out, "result.json"), result)
     check = checks.check_findings(findings_doc, snap)
     _dump(os.path.join(out, "reader", "checked.json"), check)
     findings = accepted_only(findings_doc.get("findings") or [], check, "id")
@@ -291,7 +305,12 @@ def run_part(ctx, run_role):
     records, filing = checks.join_record_files(docs, judge_findings)
     check = checks.check_records(records, judge_findings, snap)
     _dump(os.path.join(out, "judge", "checked.json"), dict(check, filing=filing))
-    records = accepted_only(records, check, "finding")
+    # A record not in the file named after its finding is not carried (carry.py's rule): it is dropped here,
+    # because the accepted records are written again below, each under its own finding's name.
+    misfiled = {p["id"] for p in filing if p.get("id")}
+    if misfiled:
+        result["problems"].append(f"{len(misfiled)} records were in a file named after another finding")
+    records = [r for r in accepted_only(records, check, "finding") if r.get("finding") not in misfiled]
     result["counts"]["records"] = [len(records), len(findings)]
     if not records:
         result["problems"].append("no record of the judge held")
@@ -317,6 +336,8 @@ def run_part(ctx, run_role):
     report = carry(part, os.path.join(out, "accepted-findings.json"), accepted_dir,
                    os.path.join(out, "accepted-verdicts.json"), os.path.join(out, "carry.json"))
     result["counts"]["carry"] = report
+    if report.get("error"):
+        result["problems"].append(report["error"])
     _dump(os.path.join(out, "for-the-owner.json"), owner_lines(records, verdicts))
     return result
 
@@ -368,7 +389,11 @@ def real_runner(client, ids, data, repo_url, token, secrets):
     mt = _module("model_test")
 
     def run_role(entry, folder, out_dir):
-        push_branch(data, entry["role"], folder)
+        try:
+            push_branch(data, entry["role"], folder)
+        except (OSError, subprocess.CalledProcessError) as error:
+            return {"end": f"could not run (its branch could not be pushed, {type(error).__name__})",
+                    "cost_cents": None, "files": []}
         request = mt.session_request(entry, ids, "daily", repo_url, token, branch="day/" + entry["role"],
                                      kickoff=KICKOFF[entry["role"]].format(mount=mt.MOUNT))
         try:
@@ -387,8 +412,12 @@ def real_carry(master):
         code = subprocess.run([sys.executable, os.path.join(HERE, "carry.py"), "--master", master, "--snapshot",
                                snapshot, "--findings", findings, "--records", records, "--verdicts", verdicts,
                                "--report", report], capture_output=True, text=True)
-        print(code.stdout.strip() or "carried: could not be worked out", flush=True)
-        doc = _load(report) or {}
+        doc = _load(report)
+        if code.returncode != 0 or not isinstance(doc, dict):
+            print("carried: could not be worked out", flush=True)
+            _dump(report + ".stopped.json", {"code": code.returncode, "said": code.stderr[-4000:]})
+            return {"error": "carry.py stopped, so nothing was sorted into carried, held or for threads"}
+        print(code.stdout.strip(), flush=True)
         return {k: len(doc.get(k) or []) for k in ("carried", "held", "for_threads")}
     return carry
 
@@ -459,7 +488,12 @@ def main(argv=None):
     import anthropic
     client = anthropic.Anthropic(max_retries=5)
     ctx = {"part": work, "out": home, "entries": entries, "carry": real_carry(args.master)}
-    result = run_part(ctx, real_runner(client, ids, args.data, args.repo_url, token, [token, api_key]))
+    result = {}
+    try:
+        run_part(ctx, real_runner(client, ids, args.data, args.repo_url, token, [token, api_key]), result)
+    except Exception as error:      # what was read so far is kept; the stop is said in the problem report
+        result.setdefault("problems", []).append(f"the run stopped ({type(error).__name__})")
+        result.setdefault("costs", {}), result.setdefault("ends", {}), result.setdefault("reader_read", False)
     if result["reader_read"]:
         for name, link in links:
             if isinstance(link, dict):

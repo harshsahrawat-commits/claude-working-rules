@@ -66,6 +66,12 @@ class SnapshotTest(unittest.TestCase):
         with self.assertRaisesRegex(snapshot.Broken, "code-review.md"):
             snapshot.build(self.master, self.kept, self.out, "2026-12-22")
 
+    def test_a_rule_file_gone_from_the_master_is_not_filled_in_from_a_kept_copy(self):
+        os.remove(os.path.join(self.master, "project-setup.md"))
+        put(self.kept, "master/project-setup.md", "an old copy\n")
+        with self.assertRaisesRegex(snapshot.Broken, "project-setup.md"):
+            snapshot.build(self.master, self.kept, self.out, "2026-12-22")
+
     def test_an_empty_rule_file_stops_the_day(self):
         put(self.master, "mac/CLAUDE.md", "")
         with self.assertRaisesRegex(snapshot.Broken, "mac/CLAUDE.md"):

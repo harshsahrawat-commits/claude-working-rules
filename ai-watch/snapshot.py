@@ -76,6 +76,9 @@ def build(master, kept, out, day):
     if os.path.exists(out):
         raise Broken(f"{out} exists already")
     taken = set()
+    # Every path the master is the source of is reserved, whether or not the master holds it today: a rule
+    # file gone from the master must stop the day, never be filled in from an old kept copy.
+    reserved = {dst for _, dst in FROM_MASTER}
     for src, dst in FROM_MASTER:
         path = os.path.join(master, src)
         if os.path.isfile(path):
@@ -89,13 +92,14 @@ def build(master, kept, out, day):
                 dst = f"projects/{name}/CLAUDE.md"
                 _copy(path, os.path.join(out, dst))
                 taken.add(dst)
+        reserved |= {f"projects/{name}/CLAUDE.md" for name in os.listdir(projects)}
     if not os.path.isdir(kept):
         raise Broken(f"the kept folder {kept} is missing")
     for root, dirs, files in os.walk(kept):
         dirs[:] = sorted(d for d in dirs if not d.startswith("."))
         for name in sorted(files):
             rel = os.path.relpath(os.path.join(root, name), kept).replace(os.sep, "/")
-            if rel in taken or rel == "README.md" or rel == "facts/whole-files.json":
+            if rel in taken or rel in reserved or rel == "README.md" or rel == "facts/whole-files.json":
                 continue
             _copy(os.path.join(root, name), os.path.join(out, rel))
             taken.add(rel)

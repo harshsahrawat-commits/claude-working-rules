@@ -175,6 +175,16 @@ class Held(Base):
         self.nothing(*self.run_it(lambda r: r["changes"][0].update(action="remove") or r["changes"][0].pop("new")),
                      "working-rules.md line 3 carries the owner's date, and the change drops it")
 
+    def test_a_date_written_without_the_owners_marker_is_kept_too(self):
+        line = ("The owner asks for a second reviewer on Opus 5.5 at high effort (27 November 2026, in place of "
+                "Fable 5.2 at high of 20 November 2026).")
+        change = {"line": 1, "old": line, "new": line.replace(" (27 November 2026, in place of Fable 5.2 at high of "
+                                                              "20 November 2026)", "").replace("5.5", "5.6")}
+        self.assertEqual(carry._guard(change, "code-review.md", [line], None),
+                         "code-review.md line 1 carries the owner's date, and the change drops it")
+        change["new"] = line.replace("Opus 5.5", "Opus 5.6")
+        self.assertIsNone(carry._guard(change, "code-review.md", [line], None))
+
     def test_a_new_line_shaped_like_a_secret_or_naming_a_person_is_held(self):
         prints = public_check.load_fingerprints([])
         reason = lambda line: public_check.secret_in(line) or public_check.line_reason(line, prints)

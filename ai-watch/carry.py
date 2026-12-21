@@ -33,6 +33,10 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 PREFIX = "places/master/"
 OWNER_DATE = re.compile(r"\(the owner, [^()]*\d{4}[^()]*\)")
+# The shared files date the owner's decisions in other forms too ("(27 November 2026, in place of ...)",
+# "Approved by the owner, 7 December 2026."), so every written date on the line counts and must stay.
+WRITTEN_DATE = re.compile(r"\b\d{1,2} (?:January|February|March|April|May|June|July|August|September|October|"
+                          r"November|December) \d{4}\b")
 MAX_CHANGES = 12                               # more than this in one day is not routine: none is made
 MAX_LINES = {"working-rules.md": 180}          # the master's own rule: "well under 200 lines"
 MAX_NEW_LINE = 2000
@@ -77,7 +81,7 @@ def _guard(change, name, lines, line_reason):
         return f"{where} is no longer the line the record read"
     new = change.get("new", "") if action != "remove" else ""
     if action != "add_after":
-        dates = OWNER_DATE.findall(lines[number - 1])
+        dates = OWNER_DATE.findall(lines[number - 1]) + WRITTEN_DATE.findall(lines[number - 1])
         if any(date not in new for date in dates):
             return f"{where} carries the owner's date, and the change drops it"
     if action != "remove":
