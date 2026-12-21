@@ -11,6 +11,6 @@ Where things are kept:
 
 - This folder holds the watch's programs and, later, the agents' instructions. It is public, like the rest of this repository.
 - The private repository `ai-watch` holds what the watch read and found: the pages' texts, its findings and its proposals. Nothing in it becomes a rule by itself.
-- The two keys are this repository's secrets `AI_WATCH_ANTHROPIC_API_KEY` (a Claude key that works only in the Console workspace "AI watch", which has its own monthly spend limit) and `AI_WATCH_GITHUB_TOKEN` (a GitHub key that opens only the repository `ai-watch`).
+- The two keys are this repository's secrets `AI_WATCH_ANTHROPIC_API_KEY` (a Claude key that works only in the Console workspace "AI watch", which has its own monthly spend limit) and `AI_WATCG_GITHUB_TOKEN` (a GitHub key that opens only the repository `ai-watch`). The second name is spelled as the owner stored it, and the owner asked to keep it (21 December 2026).
 
 This repository's logs are public. A watch job prints counts, costs and passed or failed. It never prints a key, a workspace's id, the name of another private repository or the text of a page.

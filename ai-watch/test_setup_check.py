@@ -101,11 +101,18 @@ class EverythingInPlace(unittest.TestCase):
 
 
 class NotSetUpYet(unittest.TestCase):
+    def test_the_github_key_is_read_from_the_name_the_owner_stored_it_under(self):
+        # The owner stored it as AI_WATCG_GITHUB_TOKEN and asked to keep that name (21 December 2026).
+        claude_key, github_key = setup_check.keys_from(
+            {"AI_WATCH_ANTHROPIC_API_KEY": " made-up-claude ", "AI_WATCG_GITHUB_TOKEN": "made-up-github\n"})
+        self.assertEqual((claude_key, github_key), ("made-up-claude", "made-up-github"))
+        self.assertEqual(setup_check.keys_from({"AI_WATCH_GITHUB_TOKEN": "made-up-github"}), ("", ""))
+
     def test_with_no_key_stored_both_lines_say_waiting_and_nothing_is_called(self):
         services = Services()
         result = run(services, claude_key="", github_key="")
         self.assertEqual(states(result)["The Claude key is stored in the master as AI_WATCH_ANTHROPIC_API_KEY."], "waiting")
-        self.assertEqual(states(result)["The GitHub key is stored in the master as AI_WATCH_GITHUB_TOKEN."], "waiting")
+        self.assertEqual(states(result)["The GitHub key is stored in the master as AI_WATCG_GITHUB_TOKEN."], "waiting")
         self.assertEqual(services.calls, [])
         self.assertFalse(result.complete)
         self.assertEqual(result.exit_code, 0)  # waiting is not a failure
@@ -113,7 +120,7 @@ class NotSetUpYet(unittest.TestCase):
     def test_with_only_the_claude_key_stored_its_lines_pass_and_the_github_line_waits(self):
         result = run(Services(), github_key="")
         self.assertEqual(states(result)["Anthropic accepts the Claude key."], "passed")
-        self.assertEqual(states(result)["The GitHub key is stored in the master as AI_WATCH_GITHUB_TOKEN."], "waiting")
+        self.assertEqual(states(result)["The GitHub key is stored in the master as AI_WATCG_GITHUB_TOKEN."], "waiting")
         self.assertFalse(result.complete)
         self.assertEqual(result.exit_code, 0)
 

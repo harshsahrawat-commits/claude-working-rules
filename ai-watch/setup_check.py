@@ -4,7 +4,9 @@
 The owner stores two keys as GitHub secrets of this repository (the owner approved the watch's plan on
 21 December 2026):
   AI_WATCH_ANTHROPIC_API_KEY  a Claude key that works only in the Console workspace "AI watch"
-  AI_WATCH_GITHUB_TOKEN       a GitHub key that opens only the watch's private repository, ai-watch
+  AI_WATCG_GITHUB_TOKEN       a GitHub key that opens only the watch's private repository, ai-watch
+The second name is spelled as the owner stored it, and the owner asked to keep it (21 December 2026), so
+never correct it here without renaming the secret itself.
 This program asks each service a few questions that cost nothing and prints one plain sentence per check with
 passed, failed or waiting (the key is not stored yet). It prints facts only: a status number, the kind of
 error, a count. It never prints a key, a workspace's id or the name of a private repository, because this
@@ -33,11 +35,15 @@ MODELS = ["claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5"]
 ANTHROPIC_VERSION = "2026-10-21"
 MANAGED_AGENTS_BETA = "managed-agents-2026-04-01"
 
-CLAUDE_STORED = "The Claude key is stored in the master as AI_WATCH_ANTHROPIC_API_KEY."
+# The two secrets' names in the master. GITHUB_SECRET is spelled as the owner stored it (see above).
+CLAUDE_SECRET = "AI_WATCH_ANTHROPIC_API_KEY"
+GITHUB_SECRET = "AI_WATCG_GITHUB_TOKEN"
+
+CLAUDE_STORED = f"The Claude key is stored in the master as {CLAUDE_SECRET}."
 CLAUDE_ACCEPTED = "Anthropic accepts the Claude key."
 CLAUDE_AGENTS = "The Claude key may use managed agents."
 CLAUDE_MODELS = "The three models the test compares are open to the Claude key."
-GITHUB_STORED = "The GitHub key is stored in the master as AI_WATCH_GITHUB_TOKEN."
+GITHUB_STORED = f"The GitHub key is stored in the master as {GITHUB_SECRET}."
 GITHUB_OPENS = "The GitHub key opens the watch's repository, and it is private."
 GITHUB_WRITES = "The GitHub key can write to the watch's repository."
 GITHUB_NOT_MASTER = "The GitHub key cannot write to the master."
@@ -215,9 +221,13 @@ def ist_now():
     return datetime.datetime.now(ist).strftime("%d %B %Y, %H:%M IST").lstrip("0")
 
 
+def keys_from(environ):
+    """The two keys as the workflow hands them over, each under its secret's own name."""
+    return environ.get(CLAUDE_SECRET, "").strip(), environ.get(GITHUB_SECRET, "").strip()
+
+
 def main():
-    claude_key = os.environ.get("AI_WATCH_ANTHROPIC_API_KEY", "").strip()
-    github_key = os.environ.get("AI_WATCH_GITHUB_TOKEN", "").strip()
+    claude_key, github_key = keys_from(os.environ)
     owner = os.environ["GITHUB_REPOSITORY_OWNER"]
     master = os.environ["GITHUB_REPOSITORY"]
     result = check(claude_key, github_key, owner, master, real_http, ist_now())
