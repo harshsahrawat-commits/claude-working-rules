@@ -1,2 +1,2 @@
 Changing this file asks GitHub to run the set-up check (.github/workflows/ai-watch-setup-check.yml).
-Last asked: 21 December 2026, when the check was first added and before the keys were stored.
+Last asked: 21 December 2026, 3:13 PM IST, after the owner wrote that both keys are stored.
