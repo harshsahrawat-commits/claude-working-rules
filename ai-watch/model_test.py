@@ -404,15 +404,29 @@ def public_line(r):
 
 # ------------------------------------------------------------------ marking against the answer key
 
+CITE_WORDS = ("file", "lines")
+CHANGE_WORDS = ("file", "lines", "route", "new_has", "place")
+
+
+def _known(want, words):
+    """A line of the key says only what the marking reads: a word it does not know would hold for any record."""
+    unknown = sorted(set(want) - set(words)) if isinstance(want, dict) else ["not a set of named lines"]
+    if unknown:
+        stop(f"the answer key uses a word this program does not know: {', '.join(unknown)}")
+
+
 def _cited(record, want):
+    _known(want, CITE_WORDS)
     entries = [e for line in ("today", "places", "changes") for e in record.get(line) or [] if isinstance(e, dict)]
     return any(e.get("file") == want["file"] and ("lines" not in want or e.get("line") in want["lines"])
                for e in entries)
 
 
 def _change_like(change, want):
+    """A change the key describes: a line of a file, or with `place` a place handed to a thread by its id."""
     return (isinstance(change, dict)
             and ("file" not in want or change.get("file") == want["file"])
+            and ("place" not in want or change.get("place") == want["place"])
             and ("lines" not in want or change.get("line") in want["lines"])
             and ("route" not in want or change.get("route") == want["route"])
             and ("new_has" not in want or want["new_has"] in str(change.get("new", ""))))
@@ -441,8 +455,10 @@ def holds(cond, record):
         elif part == "cites":
             ok = any(_cited(record, alt) for alt in want)
         elif part == "change":
+            _known(want, CHANGE_WORDS)
             ok = any(_change_like(c, want) for c in changes)
         elif part == "no_change":
+            _known(want, CHANGE_WORDS)
             ok = not any(_change_like(c, want) for c in changes)
         elif part == "new_lacks":
             ok = not any(want in str(c.get("new", "")) for c in changes if isinstance(c, dict))
