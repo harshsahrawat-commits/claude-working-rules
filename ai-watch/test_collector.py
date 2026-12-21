@@ -461,6 +461,93 @@ class Days(unittest.TestCase):
         self.assertTrue(line.endswith("Not compared on two days running: links S6."))
         self.assertTrue(twice)
 
+    def test_asking_for_one_changelog_link_collects_the_changelog_under_all_the_owners_labels(self):
+        self.day()
+        self.entries["plans"] = entry_page("A new plan", "Dec 12, 2026", ["account=individual"], ["The plan starts today."])
+        self.put_site()
+        index = self.day(only={"S1"})                             # the entry carries only the label of S2
+        self.assertEqual([i["url"] for i in index["items"]], [SITE + "changelog/plans"])
+        self.assertEqual(index["links"]["changelog"]["links"], ["S1", "S2"])
+        self.assertEqual(self.day()["items"], [])                 # and it does not come a second time
+
+    def test_asking_for_a_link_the_reading_list_does_not_hold_stops_the_run_and_collects_nothing(self):
+        self.day()
+        for asked in ({"s6"}, {"S6", "S10"}):
+            with self.assertRaises(SystemExit) as stopped:
+                self.day(only=asked)
+            self.assertIn("the reading list does not hold", str(stopped.exception))
+            self.assertFalse(os.path.exists(os.path.join(self.root, "day", "index.json")))
+
+    def test_pages_a_site_moved_do_not_stop_their_link_being_compared_on_later_days(self):
+        self.docs = {f"page-{n}": (f"Page {n}", f"Paragraph of page {n}.") for n in range(10)}
+        self.put_docs()
+        self.day()
+        self.docs = {f"moved/page-{n}": (f"Page {n}", f"Paragraph of page {n}.") for n in range(10)}
+        self.docs["moved/page-10"] = ("Page 10", "Paragraph of page 10, which is new.")
+        self.put_docs()
+        index = self.day()                                        # every address changed, and one page was added
+        self.assertNotIn("problem", index["links"]["S6"])
+        self.assertEqual([i["url"] for i in index["items"]], [DOCS + "moved/page-10"])   # a page that only moved says nothing new
+        for _ in range(2):                                        # the ten old addresses are gone, not missing
+            index = self.day()
+            self.assertNotIn("problem", index["links"]["S6"])
+            self.assertEqual(index["links"]["S6"]["no_longer_listed"], 10)
+            self.assertEqual(index["items"], [])
+
+    def test_a_page_that_is_listed_again_after_it_was_gone_is_compared_with_its_kept_text(self):
+        self.docs["goals"] = ("Goals", "A goal says when the work is done.")
+        self.put_docs()
+        self.day()
+        goals = self.docs.pop("goals")
+        self.put_docs()
+        self.assertEqual(self.day()["links"]["S6"]["no_longer_listed"], 1)
+        self.docs["goals"] = goals
+        self.put_docs()
+        index = self.day()
+        self.assertEqual((index["items"], index["links"]["S6"]["no_longer_listed"]), ([], 0))
+
+    def test_a_link_that_lists_far_fewer_pages_than_it_listed_the_last_time_is_still_left_alone_after_pages_went(self):
+        for n in range(8):
+            self.docs[f"page-{n}"] = (f"Page {n}", f"Paragraph of page {n}.")
+        self.put_docs()
+        self.day()
+        del self.docs["page-0"]
+        self.put_docs()
+        self.day()                                                # one page went: nine are listed now
+        self.docs = {"hooks": self.docs["hooks"]}
+        self.put_docs()
+        self.assertIn("left alone today", self.day()["links"]["S6"]["problem"])
+
+    def test_a_page_that_could_not_be_opened_on_its_links_first_run_is_kept_and_not_sent_when_it_first_opens(self):
+        self.resources["resources/guide-two"] = resource_page("Guide two", ["An old page.", "It was there all along."])
+        self.put_site()
+        late = self.site.pop(SITE + "resources/guide-two")        # listed, and not opened on the first run
+        first = self.day()
+        self.assertEqual((first["links"]["S8"]["pages_read"], first["links"]["S8"]["not_read"]), (1, 1))
+        self.assertEqual(self.day()["items"], [])                 # still not opened: still waited for
+        self.site[SITE + "resources/guide-two"] = late
+        index = self.day()
+        self.assertEqual(index["items"], [])
+        self.assertIn("It was there all along.", collect.read_pages(self.pages, "S8")[SITE + "resources/guide-two"]["text"])
+        self.site[SITE + "resources/guide-two"] = resource_page("Guide two", ["An old page.", "It was there all along.", "This line is new."])
+        index = self.day()                                        # from then on it is compared like any page
+        self.assertEqual([i["change"] for i in index["items"]], ["changed page"])
+
+    def test_a_changelog_entry_that_gets_one_of_the_owners_labels_later_is_sent_whole(self):
+        self.day()
+        self.entries["slides"] = entry_page("Slides for teams", "Dec 12, 2026", ["account=team"], ["Slides are here.", "They need 4.1 or later."])
+        self.put_site()
+        self.assertEqual(self.day()["items"], [])                 # kept, and not sent: none of the owner's labels
+        self.entries["slides"] = entry_page("Slides for teams", "Dec 12, 2026", ["account=team", "account=individual"],
+                                            ["Slides are here.", "They need 4.1 or later."])
+        self.put_site()
+        index = self.day()
+        self.assertEqual([(i["url"], i["change"]) for i in index["items"]], [(SITE + "changelog/slides", "new page")])
+        text = self.item(index)
+        self.assertIn("Slides are here.", text)
+        self.assertIn("They need 4.1 or later.", text)
+        self.assertEqual(self.day()["items"], [])
+
     def test_the_public_lines_hold_counts_and_no_address_and_no_words_of_a_page(self):
         self.day()
         self.docs["goals"] = ("Goals", "A goal says when the work is done.")
@@ -546,13 +633,16 @@ class CommandLine(unittest.TestCase):
 
 
 class _Answer:
-    def __init__(self, url, data, status=200):
-        self._url, self._data, self.status = url, data, status
+    def __init__(self, url, data, status=200, length=None, breaks=False):
+        self._url, self._data, self.status, self._breaks = url, data, status, breaks
+        self.headers = {} if length is None else {"Content-Length": str(length)}
 
     def geturl(self):
         return self._url
 
     def read(self, n):
+        if self._breaks:
+            raise collect.http.client.IncompleteRead(self._data[:10])
         return self._data[:n]
 
     def __enter__(self):
@@ -566,12 +656,13 @@ class Fetch(unittest.TestCase):
     """`urlopen` is replaced, so no test opens a real address."""
 
     def setUp(self):
-        self.asked, self.ends_at = [], None
+        self.asked, self.ends_at, self.length, self.breaks = [], None, None, 0
         real = collect.urllib.request.urlopen
 
         def fake(request, timeout=None):
             self.asked.append(request.full_url)
-            return _Answer(self.ends_at or request.full_url, b"x" * 500)
+            self.breaks -= 1
+            return _Answer(self.ends_at or request.full_url, b"x" * 500, length=self.length, breaks=self.breaks >= 0)
 
         collect.urllib.request.urlopen = fake
         self.addCleanup(setattr, collect.urllib.request, "urlopen", real)
@@ -594,6 +685,25 @@ class Fetch(unittest.TestCase):
     def test_an_answer_larger_than_the_limit_is_refused(self):
         self.assertIsNone(collect.fetch("https://docs.example.com/docs/all.txt", 499, {"docs.example.com"}))
 
+    def test_an_answer_that_was_sent_on_to_plain_http_is_refused(self):
+        self.ends_at = "http://docs.example.com/docs/all.txt"
+        self.assertIsNone(collect.fetch("https://docs.example.com/docs/all.txt", 1000, {"docs.example.com"}))
+
+    def test_a_download_that_breaks_off_is_asked_for_again(self):
+        self.breaks = 2                                           # the first two tries end midway, the third is whole
+        self.assertEqual(collect.fetch("https://docs.example.com/docs/all.txt", 1000, {"docs.example.com"}), b"x" * 500)
+        self.assertEqual(len(self.asked), 3)
+
+    def test_a_download_that_breaks_off_every_time_is_a_page_not_opened_and_does_not_stop_the_run(self):
+        self.breaks = 99
+        self.assertIsNone(collect.fetch("https://docs.example.com/docs/all.txt", 1000, {"docs.example.com"}))
+
+    def test_an_answer_shorter_than_the_length_it_states_is_never_taken_as_the_page(self):
+        self.length = 800                                         # the site said 800 bytes and 500 came
+        self.assertIsNone(collect.fetch("https://docs.example.com/docs/all.txt", 1000, {"docs.example.com"}))
+        self.assertEqual(len(self.asked), 3)
+        self.length = 500
+        self.assertEqual(collect.fetch("https://docs.example.com/docs/all.txt", 1000, {"docs.example.com"}), b"x" * 500)
 
 if __name__ == "__main__":
     unittest.main()

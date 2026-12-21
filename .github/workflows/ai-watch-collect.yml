@@ -22,7 +22,7 @@ on:
   workflow_dispatch:
     inputs:
       only:
-        description: "Collect only these links of the reading list, by id, separated by commas (empty: all). The day then counts as collected, and the other links wait for the next morning."
+        description: "Collect only these links of the reading list, by their ids in ai-watch/sources.json, separated by commas (empty: all). The day then counts as collected, and the other links wait for the next morning. One changelog link brings the whole changelog."
         required: false
         default: ""
 concurrency:
