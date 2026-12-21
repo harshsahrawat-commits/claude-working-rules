@@ -124,6 +124,6 @@ jobs:
               echo "Problem report: the run stopped before its sessions, at the step marked failed above. Its caps stay set aside and count as spent."
               exit 1 ;;
             *)
-              echo "Problem report: the daily program stopped before it finished (${KEPT:-not saved}). Its caps count as spent; items a reader did not read come again next run."
+              echo "Problem report: the daily program stopped before it finished (${KEPT:-not saved}). Its caps count as spent. Its items come again next run, at most two runs in all."
               exit 1 ;;
           esac

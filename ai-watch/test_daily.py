@@ -48,12 +48,13 @@ class Queue(unittest.TestCase):
         put(os.path.join(self.data, "links", "2026-12-21", name, "link.json"),
             {"link": "https://www.anthropic.com/x", "state": state})
 
-    def run_on(self, day, stamp, items, read, caps=None, costs=None, ends=None, finished=True):
+    def run_on(self, day, stamp, items, read, caps=None, costs=None, ends=None, finished=True, links=(),
+               covered=None):
         folder = os.path.join(self.data, "days", day, "watch", stamp)
-        put(os.path.join(folder, "started.json"), {"day": day, "items": items, "links": [],
+        put(os.path.join(folder, "started.json"), {"day": day, "items": items, "links": list(links),
                                                    "caps": caps or {"reader": 100, "judge": 300, "second": 100}})
         put(os.path.join(folder, "result.json"), {"reader_read": read, "ran_to_end": finished, "costs": costs or {},
-                                                  "ends": ends or {}})
+                                                  "ends": ends or {}, **({"covered": covered} if covered else {})})
 
     def test_a_day_before_the_start_day_is_never_sent(self):
         self.day("2026-12-21", [10])
@@ -85,6 +86,23 @@ class Queue(unittest.TestCase):
         self.day("2026-12-22", [10])
         self.run_on("2026-12-22", "2026-12-22T020000Z", ["01"], read=True, finished=False)
         self.run_on("2026-12-22", "2026-12-23T020000Z", ["01"], read=True, finished=False)
+        self.assertEqual(daily.next_part(self.data, "2026-12-22", 1000), (None, [], []))
+
+    def test_items_a_reader_stopped_before_come_again(self):
+        self.day("2026-12-22", [10, 10])
+        self.run_on("2026-12-22", "2026-12-22T020000Z", ["01", "02"], read=True, covered=["01"])
+        self.assertEqual([i["item"] for i in daily.next_part(self.data, "2026-12-22", 1000)[1]], ["02"])
+
+    def test_a_link_whose_runs_were_stopped_from_outside_twice_is_not_sent_again(self):
+        self.link("opus", 10)
+        self.run_on("2026-12-22", "2026-12-22T020000Z", [], read=True, finished=False, links=["2026-12-21/opus"])
+        self.assertEqual(len(daily.next_part(self.data, "2026-12-22", 1000)[2]), 1)
+        self.run_on("2026-12-22", "2026-12-23T020000Z", [], read=True, finished=False, links=["2026-12-21/opus"])
+        self.assertEqual(daily.next_part(self.data, "2026-12-22", 1000), (None, [], []))
+
+    def test_a_link_read_to_the_end_is_not_sent_again_whatever_its_file_says(self):
+        self.link("opus", 10)
+        self.run_on("2026-12-22", "2026-12-22T020000Z", [], read=True, links=["2026-12-21/opus"], covered=["L01"])
         self.assertEqual(daily.next_part(self.data, "2026-12-22", 1000), (None, [], []))
 
     def test_a_heavy_day_is_read_in_parts(self):
@@ -307,14 +325,12 @@ class RunPart(unittest.TestCase):
 
 class Report(unittest.TestCase):
     def test_a_run_that_went_to_its_end_does_not_promise_its_items_again(self):
-        said = daily.problem_report({"problems": ["the judge ended ran_out_of_time"], "reader_read": True,
-                                     "ran_to_end": True})
+        said = daily.problem_report({"problems": ["the judge ended ran_out_of_time"], "come_again": 0})
         self.assertNotIn("come again", said)
 
     def test_a_run_stopped_before_its_end_says_its_items_come_again(self):
-        said = daily.problem_report({"problems": ["the run stopped (RuntimeError)"], "reader_read": True,
-                                     "ran_to_end": False})
-        self.assertIn("its items come again next run", said)
+        said = daily.problem_report({"problems": ["the run stopped (RuntimeError)"], "come_again": 3})
+        self.assertIn("3 of the part's items and links come again next run", said)
 
 
 class Reserve(unittest.TestCase):
