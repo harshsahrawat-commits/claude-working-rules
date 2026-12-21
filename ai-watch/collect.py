@@ -8,7 +8,7 @@ those items and nothing else, so a day on which nothing changed costs nothing.
 What it keeps is in the owner's private repository, never in this one:
 
   pages/<link>/<page>.md   the last text of every page, one file a page
-  pages/<link>/_link.json  the kept pages the link no longer lists, the pages its first run could not open, and
+  pages/<link>/_link.json  the kept pages the link no longer lists, the pages its first run did not read, and
                            the changelog entries that have stood under one of the owner's labels
   <day folder>/index.json  the day's items, and what was read under each link
   <day folder>/items/      one file an item, in the form the reader was tested with
@@ -19,12 +19,15 @@ Rules it keeps:
   - text that already stood, word for word, on any page the watch follows is not new;
   - one changed row of a table comes with the table's header, never with the whole table;
   - a page that could not be opened today is left as it was: it is not gone, and it is not new tomorrow;
-  - a link that suddenly lists far fewer pages than it did is left alone for the day and reported;
+  - a link that suddenly lists far fewer pages than it did is left alone for the day and reported, and so is
+    the changelog on a day when none of its entries shows one of the owner's labels;
   - a page that only moved to another address says nothing new, and its old address stops counting;
-  - a page the link's first run listed and could not open is old: when it first opens it is kept, not sent
-    (one that opened and was empty hides nothing old, so it is new on the day it is written);
+  - a page the link's first run listed and did not read is old: when it first opens with text it is kept,
+    not sent. One empty answer proves nothing; a page that opened with no text on two runs hides nothing
+    old, so it is new on the day it is written;
   - a changelog entry that first gets one of the owner's labels after it was kept is sent whole on that day,
-    and only then: an entry whose label goes and comes back is compared with its kept text like any other;
+    and only then: an entry that has stood under one is followed from then on, also on a day its page
+    shows no such label, so an edit made that day is not lost and nothing goes whole twice;
   - the changelog is collected under all of the owner's labels whenever one of its links is asked for;
   - a page is fetched only over https from the site its link names, on every hop when the site sends the
     request on, and a download that broke off is not a page.
@@ -413,20 +416,23 @@ def write_page(root, folder, url, page):
 
 
 LINK_FILE = "_link.json"
-LINK_LISTS = ("gone", "not_yet_read", "labelled")
+LINK_LISTS = ("gone", "not_yet_read", "empty_once", "labelled")
 NOT_OPENED, NO_TEXT = "not opened", "no text"     # why a listed page was not read today
 
 
 def read_link(root, folder):
     """What the watch remembers about a link beside its pages: {"gone": [...], "not_yet_read": [...],
-    "labelled": [...]}.
+    "empty_once": [...], "labelled": [...]}.
 
     `gone` holds the kept pages the link no longer lists. They stay kept, so a page that is listed again is
     compared with its last text, but they no longer count when the link is checked for listing far fewer pages
-    than before. `not_yet_read` holds the pages the link's first run listed and could not open: they are old,
-    so when one first opens it is kept without being sent, and it stays on the list until it has been opened.
+    than before. `not_yet_read` holds the pages the link's first run listed and did not read: they are taken as
+    old, so when one first opens with text it is kept without being sent. `empty_once` holds those of them
+    that have opened with no text once. One empty answer proves nothing, so such a page is still waited for;
+    when it opens with no text a second time it leaves both lists, and what is written there later is new.
     `labelled` holds the changelog entries that have at some time stood under one of the owner's labels: each
-    was sent then, or was old on the first run, so it never goes whole again when a label comes and goes."""
+    was sent then, or was old on the first run. From then on it is followed like any page, also on a day its
+    page shows no such label, and it never goes whole again when a label comes and goes."""
     try:
         with open(os.path.join(root, folder, LINK_FILE), encoding="utf-8") as f:
             doc = json.load(f)
@@ -629,6 +635,11 @@ def run(sources, pages_root, out_dir, day, get, only=None):
         report[folder] = line
         if problem is None and not today:
             problem = "none of its pages could be opened" if missed else "it listed no pages"
+        if problem is None and is_changelog and any(ours(p) for p in kept.values()) \
+                and not any(ours(p) for p in today.values()):
+            # The site, or the way its labels are read, broke. Going on would keep every entry without its
+            # labels, and no new entry would ever be the owner's again, without a word.
+            problem = "none of its entries showed one of the owner's labels, where entries kept do, so it was left alone today"
         if problem is None and listed_before and len(today) < listed_before * FEWER_PAGES:
             problem = f"it gave {len(today)} pages where {listed_before} were listed before, so it was left alone today"
         if problem is not None:
@@ -636,17 +647,19 @@ def run(sources, pages_root, out_dir, day, get, only=None):
             continue
         gone = set(kept) - set(today) - set(missed)
         line["no_longer_listed"] = len(gone)
-        waited = set(state["not_yet_read"])                  # listed on the first run and not opened since
+        waited = set(state["not_yet_read"])                  # listed on the first run and not read since
+        empty_once = set(state["empty_once"]) & waited       # those of them that have opened with no text once
+        empty_now = {u for u, why in missed.items() if why == NO_TEXT}
         labelled = set(state["labelled"])                    # changelog entries that stood under an owner's label
         if is_changelog:
             labelled |= {u for u, p in kept.items() if ours(p)}
         if not kept:
             line["first_run"] = True                         # its first read is a job of its own
-            waited = {u for u, why in missed.items() if why == NOT_OPENED}   # an empty page hides nothing old
+            waited, empty_once = set(missed), empty_now
         else:
             mine = {u: p for u, p in today.items() if u in kept or u not in waited}
-            if is_changelog:                                 # of the changelog, only entries under the owner's links
-                mine = {u: p for u, p in mine.items() if ours(p)}
+            if is_changelog:                                 # of the changelog, the entries under the owner's links,
+                mine = {u: p for u, p in mine.items() if ours(p) or u in labelled}   # and those that once were
                 for url in sorted(u for u in mine if u in kept and not ours(kept[u]) and u not in labelled):
                     page = mine.pop(url)                     # it was kept unsent, so every word of it is known: the
                     line["new"] += 1                         # day it first gets one of the owner's labels it goes whole
@@ -657,16 +670,20 @@ def run(sources, pages_root, out_dir, day, get, only=None):
                 line["new" if change == "new page" else "changed"] += 1
                 found.append({"folder": folder, "name": name, "short": short, "url": url, "change": change,
                               "page": page, "text": item_text(page, change, blocks)})
-            # A page stops being waited for when it has been opened: with text it was kept just now, unsent,
-            # and with no text it hides nothing old. One the link does not list today is still waited for.
-            waited -= set(today) | {u for u, why in missed.items() if why == NO_TEXT}
+            # A page stops being waited for when it has opened with text (it was kept just now, unsent) or
+            # with no text on two runs (nothing old is hidden there). One empty answer proves nothing, and a
+            # page the link does not list today is still waited for.
+            empty_now &= waited
+            waited -= set(today) | (empty_now & empty_once)
+            empty_once = (empty_once | empty_now) & waited
         if is_changelog:
             labelled |= {u for u, p in today.items() if ours(p)}
         for url, page in today.items():
             if kept.get(url) is None or kept[url]["text"] != page["text"] or kept[url].get("labels") != page.get("labels") \
                     or kept[url].get("date", "") != (page.get("date") or "") or kept[url]["title"] != page["title"]:
                 to_keep.append((folder, url, page))
-        after = {"gone": sorted(gone), "not_yet_read": sorted(waited), "labelled": sorted(labelled)}
+        after = {"gone": sorted(gone), "not_yet_read": sorted(waited), "empty_once": sorted(empty_once),
+                 "labelled": sorted(labelled)}
         if after != state:
             links.append((folder, after))
 

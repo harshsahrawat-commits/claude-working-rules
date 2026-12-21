@@ -567,7 +567,42 @@ class Days(unittest.TestCase):
         self.assertEqual([(i["url"], i["change"]) for i in index["items"]], [(SITE + "changelog/lock-effort", "changed page")])
         self.assertNotIn("Admins can lock it.", self.item(index))
 
+    def test_an_edit_to_a_changelog_entry_reaches_the_reader_also_on_a_day_its_label_is_missing(self):
+        self.entries["pins"] = entry_page("Pin a session", "Dec 7, 2026", ["product=the-tool"], ["Pins keep a session."])
+        self.put_site()
+        self.day()
+        self.entries["lock-effort"] = entry_page("Lock the effort level", "Dec 8, 2026", [],
+                                                 ["Admins can lock it.", "From January the lock is on by default."])
+        self.put_site()
+        index = self.day()                                        # once under an owner's label, followed for good
+        self.assertEqual([(i["url"], i["change"]) for i in index["items"]], [(SITE + "changelog/lock-effort", "changed page")])
+        self.assertIn("From January the lock is on by default.", self.item(index))
+        self.assertNotIn("Admins can lock it.", self.item(index))
+        self.entries["lock-effort"] = entry_page("Lock the effort level", "Dec 8, 2026", ["product=the-tool"],
+                                                 ["Admins can lock it.", "From January the lock is on by default."])
+        self.put_site()
+        self.assertEqual(self.day()["items"], [])                 # the label is back, and nothing is sent twice
+
+    def test_a_changelog_whose_entries_show_none_of_the_owners_labels_one_morning_is_left_alone_and_reported(self):
+        self.day()
+        with_labels = dict(self.entries)
+        self.entries["lock-effort"] = entry_page("Lock the effort level", "Dec 8, 2026", [], ["Admins can lock it."])
+        self.entries["sheets"] = entry_page("Sheets for everyone", "Dec 9, 2026", [], ["Sheets are here."])
+        self.put_site()
+        index = self.day()                                        # the site, or the way its labels are read, broke
+        self.assertEqual(index["items"], [])
+        self.assertIn("none of its entries showed one of the owner's labels", index["links"]["changelog"]["problem"])
+        self.assertIn("product=the-tool", collect.read_pages(self.pages, "changelog")[SITE + "changelog/lock-effort"]["labels"])
+        self.assertEqual(collect.problem_report(index, None)[0][:27], "Problem report: links S1, S")
+        self.entries = dict(with_labels)
+        self.entries["goals"] = entry_page("Set a goal", "Dec 22, 2026", ["product=the-tool"], ["Run the goal command."])
+        self.put_site()
+        index = self.day()                                        # the labels are back: only the new entry is sent
+        self.assertEqual([(i["url"], i["change"]) for i in index["items"]], [(SITE + "changelog/goals", "new page")])
+
     def test_a_changelog_entry_whose_label_comes_back_is_never_sent_whole_again(self):
+        self.entries["pins"] = entry_page("Pin a session", "Dec 7, 2026", ["account=individual"], ["Pins keep a session."])
+        self.put_site()
         self.day()                                                # here no other entry carries its label
         with_label = self.entries["lock-effort"]
         self.entries["lock-effort"] = entry_page("Lock the effort level", "Dec 8, 2026", [], ["Admins can lock it."])
@@ -581,7 +616,8 @@ class Days(unittest.TestCase):
 
     def test_a_changelog_entry_that_was_sent_is_not_sent_again_when_its_label_is_taken_off_and_put_back(self):
         self.entries["pins"] = entry_page("Pin a session", "Dec 7, 2026", ["product=the-tool", "account=team"], ["Pins keep a session."])
-        self.put_site()
+        self.entries["slides"] = entry_page("Slides for teams", "Dec 6, 2026", ["account=team"], ["Slides are here."])
+        self.put_site()                                           # both ways its labels will read are known text
         self.day()
         self.entries["goals"] = entry_page("Set a goal", "Dec 22, 2026", ["product=the-tool", "account=team"], ["Run the goal command."])
         self.put_site()
@@ -619,16 +655,41 @@ class Days(unittest.TestCase):
         self.assertEqual([(i["url"], i["change"]) for i in index["items"]], [(SITE + "resources/coming", "new page")])
         self.assertIn("It says something new.", self.item(index))
 
-    def test_a_page_not_opened_on_the_first_run_that_then_opens_empty_is_sent_when_it_is_written(self):
+    def test_a_page_not_opened_on_the_first_run_that_then_opens_empty_twice_is_sent_when_it_is_written(self):
         self.resources["resources/coming"] = "<html><body><main></main></body></html>"
         self.put_site()
         empty = self.site.pop(SITE + "resources/coming")          # listed, and not opened on the first run
         self.day()
         self.site[SITE + "resources/coming"] = empty
-        self.assertEqual(self.day()["items"], [])                 # now it opens, and it says nothing: nothing old is hidden
+        self.assertEqual(self.day()["items"], [])                 # now it opens, and it says nothing
+        self.assertEqual(self.day()["items"], [])                 # and nothing again: nothing old is hidden there
         self.resources["resources/coming"] = resource_page("A new guide", ["This guide was written later."])
         self.put_site()
         self.assertEqual([i["change"] for i in self.day()["items"]], ["new page"])
+
+    def test_a_page_that_answered_empty_once_on_the_first_run_and_has_text_on_the_next_is_old_and_not_sent(self):
+        old = resource_page("Guide two", ["An old page.", "It was there all along."])
+        self.resources["resources/guide-two"] = "<html><body><main></main></body></html>"
+        self.put_site()
+        self.day()                                                # one empty answer proves nothing
+        self.resources["resources/guide-two"] = old
+        self.put_site()
+        index = self.day()
+        self.assertEqual(index["items"], [])
+        self.assertIn("It was there all along.", collect.read_pages(self.pages, "S8")[SITE + "resources/guide-two"]["text"])
+
+    def test_a_page_not_opened_on_the_first_run_that_opens_empty_once_and_then_with_text_is_old_and_not_sent(self):
+        old = resource_page("Guide two", ["An old page.", "It was there all along."])
+        self.resources["resources/guide-two"] = old
+        self.put_site()
+        del self.site[SITE + "resources/guide-two"]               # listed, and not opened on the first run
+        self.day()
+        self.site[SITE + "resources/guide-two"] = "<html><body><main></main></body></html>"
+        self.assertEqual(self.day()["items"], [])                 # one empty answer
+        self.site[SITE + "resources/guide-two"] = old
+        index = self.day()
+        self.assertEqual(index["items"], [])
+        self.assertIn("It was there all along.", collect.read_pages(self.pages, "S8")[SITE + "resources/guide-two"]["text"])
 
     def test_the_public_lines_hold_counts_and_no_address_and_no_words_of_a_page(self):
         self.day()
