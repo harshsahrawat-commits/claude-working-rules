@@ -1,2 +1,5 @@
 watch/work/
 __pycache__/
+# Written by `ant apply`. It holds the organization's and the workspace's ids, so it is kept in the private
+# repository `ai-watch` (control/claude-lock.json) and never here.
+ai-watch/claude-lock.json

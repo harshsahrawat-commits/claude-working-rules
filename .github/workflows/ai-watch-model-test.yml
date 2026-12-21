@@ -1,0 +1,167 @@
+# Runs one round of the AI watch's model test: the same real material through each candidate model, every
+# session under its own spend cap (ai-watch/model_test.py says how; ai-watch/run/model-test.json is the round).
+# It first puts the three agents and their container in the owner's Console workspace from the files in
+# ai-watch/agents/ and ai-watch/environments/, with Anthropic's own command line tool.
+#
+# This log is public. Every step prints counts, costs and passed or failed, and nothing else: what the tool
+# and the agents write goes to the private repository `ai-watch`, never to this log. The two keys are this
+# repository's secrets AI_WATCH_ANTHROPIC_API_KEY and AI_WATCG_GITHUB_TOKEN (spelled as the owner stored it,
+# and kept at the owner's request). The job starts only from `main`: a push that changes the round's file,
+# or a session asking for it.
+name: "AI watch: run the model test"
+on:
+  push:
+    branches: [main]
+    paths:
+      - ai-watch/run/model-test.json
+  workflow_dispatch:
+    inputs:
+      round:
+        description: "The round of ai-watch/run/model-test.json to run (empty: the one the file names)"
+        required: false
+        default: ""
+      only:
+        description: "Run only the sessions whose names start with this, or with one of several words separated by commas (empty: all of the round)"
+        required: false
+        default: ""
+concurrency:
+  group: ai-watch-agents
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  test:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    defaults:
+      run:
+        shell: bash
+    env:
+      DATA_REPOSITORY: ${{ github.repository_owner }}/ai-watch
+      ANT_VERSION: "2.22.0"
+      ANT_SHA256: 7a00bcb6e93889183791327e43d07fa81f8590ab738adfa15b2ee825d2289c1c
+      ASKED_ROUND: ${{ inputs.round }}
+      ASKED_ONLY: ${{ inputs.only }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - name: Test the programs with made-up material
+        run: python3 -m unittest ai-watch/test_checks.py ai-watch/test_model_test.py ai-watch/test_save.py
+      - name: Read the round
+        run: |
+          python3 - <<'EOF' >> "$GITHUB_ENV"
+          import json, os, re, sys
+          plan = json.load(open("ai-watch/run/model-test.json"))
+          values = {"TEST": plan["test"], "INPUTS_REF": plan["inputs_ref"],
+                    "ROUND": os.environ.get("ASKED_ROUND") or plan["round"], "ONLY": os.environ.get("ASKED_ONLY", "")}
+          for name, value in values.items():
+              shape = r"[A-Za-z0-9][A-Za-z0-9._,-]{0,80}" if name == "ONLY" else r"[A-Za-z0-9][A-Za-z0-9._/-]{0,80}"
+              if not re.fullmatch(shape, value) and not (name == "ONLY" and value == ""):
+                  sys.exit(f"{name} is not a plain name")
+              print(f"{name}={value}")
+          EOF
+      - name: See whether this machine can open the four sites the watch follows
+        run: |
+          for site in https://claude.com/changelog https://code.claude.com/docs/llms.txt https://platform.claude.com/docs/llms.txt https://claude.dev/; do
+            code=$(curl -sS -o /dev/null -m 20 -w "%{http_code}" "$site" 2>/dev/null || true)
+            echo "from GitHub's machine, $site answered $code"
+          done
+      - name: Fetch the private repository
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          repository: ${{ env.DATA_REPOSITORY }}
+          token: ${{ secrets.AI_WATCG_GITHUB_TOKEN }}
+          path: data
+          fetch-depth: 0
+      - name: Install Anthropic's library and command line tool, each checked against its fingerprint
+        run: |
+          python3 -c 'import sys; sys.exit(0 if sys.version_info[:2] == (3, 12) else "this job needs Python 3.12")'
+          python3 -m pip install --quiet --disable-pip-version-check --require-hashes --only-binary=:all: --target "$RUNNER_TEMP/pylib" -r ai-watch/requirements.txt
+          curl -sSfL -o "$RUNNER_TEMP/ant.tgz" "https://github.com/anthropics/anthropic-cli/releases/download/v${ANT_VERSION}/ant_${ANT_VERSION}_linux_amd64.tar.gz"
+          echo "${ANT_SHA256}  $RUNNER_TEMP/ant.tgz" | sha256sum --check --quiet
+          mkdir "$RUNNER_TEMP/ant" && tar -xzf "$RUNNER_TEMP/ant.tgz" -C "$RUNNER_TEMP/ant"
+          test -x "$RUNNER_TEMP/ant/ant"
+          echo "installed: passed"
+      - name: Put the agents and their container in the Console workspace
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.AI_WATCH_ANTHROPIC_API_KEY }}
+        run: |
+          # The tool's own output names the organization and the workspace, so it goes to the private repository.
+          mkdir -p data/control
+          if [ -f data/control/claude-lock.json ]; then cp data/control/claude-lock.json ai-watch/claude-lock.json; fi
+          code=0
+          (cd ai-watch && "$RUNNER_TEMP/ant/ant" apply --yes agents/reader.md agents/judge.md agents/second-reader.md environments/watch.yaml) > data/control/last-apply.txt 2>&1 || code=$?
+          if [ -f ai-watch/claude-lock.json ]; then cp ai-watch/claude-lock.json data/control/claude-lock.json; fi
+          # Should the tool ever repeat the key in its words, it is taken out before the file is kept.
+          python3 -c 'import os, sys; p, k = sys.argv[1], os.environ["ANTHROPIC_API_KEY"]; t = open(p, encoding="utf-8", errors="replace").read(); open(p, "w", encoding="utf-8").write(t.replace(k, "[the key]") if k else t)' data/control/last-apply.txt
+          git -C data add control
+          # The lock file says which agents in the workspace are ours. If it cannot be kept on main, the job
+          # stops here, before any session spends: the next run would not know these agents.
+          kept=$(bash ai-watch/save.sh data "Agents applied from the master at ${GITHUB_SHA::7}" "control-unsaved/$GITHUB_RUN_ID") || true
+          echo "the agents' lock file: $kept"
+          case "$kept" in "saved: "[0-9n]*) ;; *) exit 1 ;; esac
+          if [ "$code" -eq 0 ]; then echo "agents applied: passed"; else echo "agents applied: failed (the tool's words are in the private repository, control/last-apply.txt)"; exit 1; fi
+      - name: Give each role a branch that holds only its own material
+        run: |
+          cd data
+          git fetch --quiet origin "$INPUTS_REF"
+          mkdir -p "$RUNNER_TEMP/inputs" "$RUNNER_TEMP/probe"
+          git archive FETCH_HEAD "tests/$TEST" | tar -x -C "$RUNNER_TEMP/inputs"
+          echo "The probe of the model test writes one file here from an agent's container." > "$RUNNER_TEMP/probe/README.md"
+          me=(-c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com")
+          for role in reader judge second probe; do
+            parent=$(git rev-parse --verify --quiet "refs/remotes/origin/test/$role" || true)
+            if [ "$role" = probe ]; then
+              if [ -n "$parent" ]; then echo "branch for the probe: kept as it is"; continue; fi
+              files="$RUNNER_TEMP/probe"
+            else
+              files="$RUNNER_TEMP/inputs/tests/$TEST/$role"
+            fi
+            test -d "$files"
+            # The branch's content is built in an index of its own, so nothing of another role can ride along.
+            tree=$(GIT_INDEX_FILE="$RUNNER_TEMP/index-$role" git --work-tree="$files" add --all && GIT_INDEX_FILE="$RUNNER_TEMP/index-$role" git write-tree)
+            if [ -n "$parent" ] && [ "$(git rev-parse "$parent^{tree}")" = "$tree" ]; then
+              echo "branch for the $role: unchanged, $(git ls-tree -r --name-only "$parent" | wc -l) files"; continue
+            fi
+            commit=$(git "${me[@]}" commit-tree "$tree" ${parent:+-p "$parent"} -m "Model test: the material of the $role")
+            git push --quiet origin "$commit:refs/heads/test/$role"
+            echo "branch for the $role: $(git ls-tree -r --name-only "$commit" | wc -l) files"
+          done
+      - name: Set the round's caps aside under the test's ceiling
+        env:
+          PYTHONPATH: ${{ runner.temp }}/pylib
+        run: |
+          # What earlier runs cost is read from the private repository's main, so it is brought up to date
+          # first, and this run's reservation is on main before any session starts. A round that would pass
+          # the ceiling, or whose reservation cannot be saved, does not run.
+          git -C data fetch --quiet origin main
+          git -C data merge --quiet --ff-only FETCH_HEAD
+          stamp=$(date -u +%Y-%m-%dT%H%M%SZ)
+          args=(--plan ai-watch/run/model-test.json --round "$ROUND" --out "data/runs/$TEST/$stamp-$ROUND")
+          if [ -n "$ONLY" ]; then args+=(--only "$ONLY"); fi
+          python3 ai-watch/model_test.py "${args[@]}" --reserve
+          git -C data add "runs/$TEST/$stamp-$ROUND/started.json"
+          kept=$(bash ai-watch/save.sh data "Model test $TEST, $ROUND: caps set aside") || true
+          echo "the reservation: $kept"
+          case "$kept" in "saved: "[0-9]*) ;; *) exit 1 ;; esac
+          echo "RESULTS=runs/$TEST/$stamp-$ROUND" >> "$GITHUB_ENV"
+      - name: Run the round
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.AI_WATCH_ANTHROPIC_API_KEY }}
+          AI_WATCG_GITHUB_TOKEN: ${{ secrets.AI_WATCG_GITHUB_TOKEN }}
+          PYTHONPATH: ${{ runner.temp }}/pylib
+        run: |
+          args=(--plan ai-watch/run/model-test.json --round "$ROUND" --lock ai-watch/claude-lock.json
+                --inputs "$RUNNER_TEMP/inputs/tests/$TEST" --out "data/$RESULTS"
+                --repo-url "https://github.com/$DATA_REPOSITORY" --data data)
+          if [ -n "$ONLY" ]; then args+=(--only "$ONLY"); fi
+          python3 ai-watch/model_test.py "${args[@]}"
+      - name: Save what the sessions wrote into the private repository
+        if: always() && env.RESULTS != ''
+        run: |
+          # On main when it can be; on a branch of its own when main refuses, so nothing a paid session wrote
+          # is lost with this machine. The next round then counts this run's whole caps as spent.
+          git -C data add "$RESULTS"
+          kept=$(bash ai-watch/save.sh data "Model test $TEST, $ROUND: what the sessions wrote" "results/${RESULTS##*/}") || true
+          echo "the results: $kept"
+          case "$kept" in "saved: "[0-9n]*|"saved on a spare branch"*) ;; *) exit 1 ;; esac

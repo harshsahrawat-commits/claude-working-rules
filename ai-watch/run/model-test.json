@@ -1,0 +1,20 @@
+{
+  "about": "Changing this file asks GitHub to run one round of the AI watch's model test (.github/workflows/ai-watch-model-test.yml): the round named in `round`. Each line of a round is one session on Anthropic's managed agents with its own spend cap in US cents. ceiling_cents is what the owner was told the whole test may cost (21 December 2026). It is kept twice: the file is refused when the caps of all its rounds together pass it, and every run first sets its caps aside in the private repository and is refused when what earlier runs cost, or reserved and did not report, plus those caps would pass it.",
+  "test": "model-test-1",
+  "inputs_ref": "claude/project-thread-2h9ybs",
+  "round": "probe",
+  "ceiling_cents": 1990,
+  "rounds": {
+    "probe": [
+      {"name": "probe", "role": "probe", "model": "claude-haiku-5-5", "effort": null, "cap_cents": 10, "minutes": 10}
+    ],
+    "round-1": [
+      {"name": "reader-haiku-medium-1", "role": "reader", "model": "claude-haiku-5-5", "effort": "medium", "cap_cents": 15, "minutes": 20},
+      {"name": "reader-sonnet-medium-1", "role": "reader", "model": "claude-sonnet-5-5", "effort": "medium", "cap_cents": 50, "minutes": 20},
+      {"name": "judge-opus-high-1", "role": "judge", "model": "claude-opus-5-5", "effort": "high", "cap_cents": 350, "minutes": 60},
+      {"name": "judge-opus-medium-1", "role": "judge", "model": "claude-opus-5-5", "effort": "medium", "cap_cents": 300, "minutes": 60},
+      {"name": "second-sonnet-medium-1", "role": "second", "model": "claude-sonnet-5-5", "effort": "medium", "cap_cents": 80, "minutes": 30},
+      {"name": "second-opus-high-1", "role": "second", "model": "claude-opus-5-5", "effort": "high", "cap_cents": 160, "minutes": 30}
+    ]
+  }
+}
