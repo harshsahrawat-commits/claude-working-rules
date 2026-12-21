@@ -422,6 +422,45 @@ class Days(unittest.TestCase):
         self.assertFalse(index["links"]["S6"]["first_run"])
         self.assertTrue(index["links"]["S8"]["first_run"])
 
+    def test_a_day_on_which_every_link_was_compared_ends_with_problem_report_none(self):
+        self.day()
+        self.assertEqual(collect.problem_report(self.day(), None), ("Problem report: none", False))
+
+    def test_a_link_not_compared_today_is_named_in_the_problem_report_by_its_id_and_never_by_its_address(self):
+        first = self.day()
+        del self.site["https://docs.example.com/docs/all.txt"]
+        line, twice = collect.problem_report(self.day(), first)
+        self.assertTrue(line.startswith("Problem report: links S6: not compared, its all-pages file could not be opened."))
+        self.assertIn("compared again on the next run", line)
+        self.assertFalse(twice)
+        self.assertNotIn("example.com", line)
+
+    def test_a_link_not_compared_on_two_collected_days_running_is_said_so_and_fails_the_run(self):
+        self.day()
+        del self.site["https://docs.example.com/docs/all.txt"]
+        second = self.day()
+        line, twice = collect.problem_report(self.day(), second)
+        self.assertTrue(twice)
+        self.assertIn("Not compared on two days running: links S6.", line)
+
+    def test_a_link_that_was_not_compared_the_day_before_and_is_compared_today_is_no_problem(self):
+        self.day()
+        whole = self.site.pop("https://docs.example.com/docs/all.txt")
+        second = self.day()
+        self.site["https://docs.example.com/docs/all.txt"] = whole
+        self.assertEqual(collect.problem_report(self.day(), second), ("Problem report: none", False))
+
+    def test_two_links_not_compared_are_both_named_and_only_the_one_that_repeats_fails_the_run(self):
+        self.day()
+        del self.site["https://docs.example.com/docs/all.txt"]
+        second = self.day()
+        del self.site[BLOG + "sitemap.xml"]
+        line, twice = collect.problem_report(self.day(), second)
+        self.assertIn("links S6: not compared", line)
+        self.assertIn("links S7: not compared, its sitemap could not be opened", line)
+        self.assertTrue(line.endswith("Not compared on two days running: links S6."))
+        self.assertTrue(twice)
+
     def test_the_public_lines_hold_counts_and_no_address_and_no_words_of_a_page(self):
         self.day()
         self.docs["goals"] = ("Goals", "A goal says when the work is done.")
@@ -446,6 +485,52 @@ class CommandLine(unittest.TestCase):
             with self.assertRaises(SystemExit) as stopped, contextlib.redirect_stdout(io.StringIO()):
                 collect.main(["--sources", sources, "--pages", os.path.join(tmp, "pages"), "--out", out, "--day", "2026-12-22"])
             self.assertIn("already collected", str(stopped.exception))
+
+    def collected(self, tmp, site, day):
+        """One run of the command, as the daily job starts it. Returns (exit code, the lines it printed)."""
+        sources = os.path.join(tmp, "sources.json")
+        with open(sources, "w") as f:
+            json.dump(SOURCES, f)
+        real = collect.fetch
+        collect.fetch = lambda url, limit, hosts: site[url].encode("utf-8") if url in site else None
+        self.addCleanup(setattr, collect, "fetch", real)
+        said = io.StringIO()
+        with contextlib.redirect_stdout(said):
+            code = collect.main(["--sources", sources, "--pages", os.path.join(tmp, "pages"), "--day", day,
+                                 "--out", os.path.join(tmp, "days", day, "day"), "--earlier", os.path.join(tmp, "days")])
+        return code, said.getvalue().strip().split("\n")
+
+    def test_the_commands_last_line_is_the_problem_report_and_its_exit_code_says_how_the_day_went(self):
+        docs = "https://docs.example.com/docs/all.txt"
+        site = {docs: docs_file({"hooks": ("Hooks", "A hook runs a command.")})}
+        only_docs = {"sources": [s for s in SOURCES["sources"] if s["id"] == "S6"], "changelog": SOURCES["changelog"]}
+        with tempfile.TemporaryDirectory() as tmp:
+            real = dict(SOURCES)
+            SOURCES.clear()
+            SOURCES.update(only_docs)
+            self.addCleanup(lambda: (SOURCES.clear(), SOURCES.update(real)))
+            code, lines = self.collected(tmp, site, "2026-12-22")
+            self.assertEqual((code, lines[-1]), (0, "Problem report: none"))
+            del site[docs]
+            code, lines = self.collected(tmp, site, "2026-12-23")              # not compared once: said, not failed
+            self.assertEqual(code, 3)
+            self.assertTrue(lines[-1].startswith("Problem report: links S6: not compared"))
+            code, lines = self.collected(tmp, site, "2026-12-24")              # twice running: the run fails
+            self.assertEqual(code, 4)
+            self.assertIn("two days running", lines[-1])
+
+    def test_the_day_before_is_the_newest_collected_day_before_today(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for day, doc in (("2026-12-19", '{"links": {"S6": {"problem": "old"}}}'), ("2026-12-21", '{"links": {}}'),
+                             ("2026-12-22", "not json"), ("2026-12-24", '{"links": {"S6": {"problem": "later"}}}'),
+                             ("notes", '{"links": {"S6": {"problem": "not a day"}}}')):
+                os.makedirs(os.path.join(tmp, day, "day"))
+                with open(os.path.join(tmp, day, "day", "index.json"), "w") as f:
+                    f.write(doc)
+            self.assertEqual(collect.last_index(tmp, "2026-12-23"), {"links": {}})
+            self.assertEqual(collect.last_index(tmp, "2026-12-20")["links"]["S6"]["problem"], "old")
+            self.assertIsNone(collect.last_index(tmp, "2026-12-19"))
+            self.assertIsNone(collect.last_index(os.path.join(tmp, "nowhere"), "2026-12-23"))
 
     def test_the_owners_reading_list_names_nine_links_and_every_one_can_be_collected(self):
         with open(os.path.join(HERE, "sources.json"), encoding="utf-8") as f:

@@ -21,9 +21,11 @@ Rules it keeps:
   - a page is fetched only from the site its link names.
 
   python3 ai-watch/collect.py --sources ai-watch/sources.json --pages <private>/pages --out <private>/days/<day>/day \\
-      --day 2026-12-22 [--only S6,S7]
+      --day 2026-12-22 --earlier <private>/days [--only S6,S7]
 
-It prints counts only. Tests: ai-watch/test_collect.py.
+It prints counts only, and its last line is the run's problem report. It ends with 0 when every link was compared,
+3 when a link was not compared today, and 4 when the same link was not compared the day before either.
+Tests: ai-watch/test_collector.py.
 """
 import argparse
 import concurrent.futures
@@ -601,6 +603,39 @@ def public_lines(index):
     return out
 
 
+def last_index(days_root, day):
+    """The index of the newest day collected before `day` (day folders are named by their date), or None."""
+    if not days_root or not os.path.isdir(days_root):
+        return None
+    names = [n for n in os.listdir(days_root) if re.fullmatch(r"\d{4}-\d{2}-\d{2}", n) and n < day]
+    for name in sorted(names, reverse=True):
+        try:
+            with open(os.path.join(days_root, name, "day", "index.json"), encoding="utf-8") as f:
+                doc = json.load(f)
+        except (OSError, ValueError):
+            continue
+        if isinstance(doc, dict) and isinstance(doc.get("links"), dict):
+            return doc
+    return None
+
+
+def problem_report(index, before):
+    """The run's last line, and whether a link went uncompared on two collected days running.
+
+    A link that could not be compared once is said and compared again the next day: a site is sometimes down.
+    The same link on the day before as well is not chance, so the run then fails where it is seen."""
+    today = {folder: line for folder, line in index["links"].items() if line.get("problem")}
+    if not today:
+        return "Problem report: none", False
+    earlier = (before or {}).get("links", {})
+    again = [folder for folder in today if isinstance(earlier.get(folder), dict) and earlier[folder].get("problem")]
+    said = "; ".join(f"links {', '.join(line['links'])}: not compared, {line['problem']}" for line in today.values())
+    line = f"Problem report: {said}. Their kept pages are untouched, and they are compared again on the next run."
+    if again:
+        line += " Not compared on two days running: links " + ", ".join(i for f in again for i in today[f]["links"]) + "."
+    return line, bool(again)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Collect what is new under the owner's links. No model is involved.")
     parser.add_argument("--sources", required=True)
@@ -608,6 +643,7 @@ def main(argv=None):
     parser.add_argument("--out", required=True, help="the day's folder to write, which must not exist yet")
     parser.add_argument("--day", required=True)
     parser.add_argument("--only", default="", help="link ids, separated by commas")
+    parser.add_argument("--earlier", default="", help="the folder that holds the earlier days, for the problem report")
     args = parser.parse_args(argv)
     if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", args.day):
         stop("--day is a date such as 2026-12-22")
@@ -625,7 +661,11 @@ def main(argv=None):
     index = run(sources, args.pages, args.out, args.day, lambda url, limit: _text(fetch(url, limit, hosts)), only)
     for line in public_lines(index):
         print(line)
-    return 3 if any(line.get("problem") for line in index["links"].values()) else 0   # 3: collected, one link was not
+    report, twice = problem_report(index, last_index(args.earlier, args.day))
+    print(report)
+    if twice:
+        return 4                                             # a link was not compared on two days running
+    return 3 if report != "Problem report: none" else 0      # 3: collected, and a link was not compared today
 
 
 if __name__ == "__main__":
