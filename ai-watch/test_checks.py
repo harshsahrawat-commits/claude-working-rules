@@ -406,7 +406,11 @@ class Records(Base):
         base = dict(kind="advice", gap="rule_not_followed", changes=[],
                     instead="A thread adds the six deny rules to the app's settings file, which is not a file here.")
         self.assertEqual(self.records(lambda x: x.update(base))["problems"], [])
-        for nothing in ("nothing", "Nothing.", "none", " None. "):
+        listed = "Two thread items on the watch's list, one for each repository: add the six deny rules."
+        self.assertEqual(self.records(lambda x: x.update(base, instead=listed))["problems"], [])
+        for nothing in ("nothing", "Nothing.", "none", " None. ", "None, with the reason: no line changes.",
+                        "Nothing has to be done.", "n/a", "A line to the owner.",
+                        "Nothing: no thread has anything to change."):
             r = self.records(lambda x, n=nothing: x.update(base, instead=n))
             self.assertEqual(self.codes(r), ["outcome_rule"], nothing)
 

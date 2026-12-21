@@ -369,13 +369,19 @@ def _change(rep, snap, who, change, outcome, done):
         rep.problem(who, "changes", "new_same_as_old", f"{where}: the new line is the old line")
 
 
+def _hands_to_a_thread(instead):
+    """Whether `instead` names a thread's work, and does not open by saying that nothing is done."""
+    said = squash(instead).lower()
+    return bool(re.search(r"\bthreads?\b", said)) and not re.match(r"(nothing|none|no|n/a)\b", said)
+
+
 def _outcome_rules(rep, who, r):
     def no(say):
         rep.problem(who, "outcome", "outcome_rule", say)
 
     outcome, gap, kind, changes = r["outcome"], r["gap"], r["kind"], r["changes"]
     if outcome == "fix_now":
-        if not changes and squash(r["instead"]).lower().rstrip(".") in ("nothing", "none"):
+        if not changes and not _hands_to_a_thread(r["instead"]):
             no("fix_now changes a line, or says in `instead` what a thread changes in a place that is not a "
                "file here, and this record does neither")
         if gap not in ("line_wrong", "rule_not_followed"):
