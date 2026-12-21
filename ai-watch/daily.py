@@ -146,7 +146,8 @@ def history(data):
     root = os.path.join(data, "days")
     for day in sorted(os.listdir(root)) if os.path.isdir(root) else []:
         for _, started, result in runs_of(os.path.join(root, day)):
-            if not isinstance(result, dict) or not result.get("reader_read"):
+            # A run counts once its reader started: one stopped during the reader is a try too.
+            if not isinstance(result, dict) or not (result.get("reader_read") or "reader" in (result.get("ends") or {})):
                 continue
             keys = {i: ("item", started.get("day"), i) for i in started.get("items", []) if isinstance(i, str)}
             keys.update({f"L{n:02d}": ("link", name) for n, name in enumerate(started.get("links", []), 1)
@@ -181,6 +182,26 @@ def waiting_links(data, finished=None):
                         and os.path.isfile(os.path.join(root, day, name, "page.md")):
                     out.append((f"{day}/{name}", link))
     return out
+
+
+GIVEN_UP = "given-up.json"   # at the private repository's root: every key given up, so each is told once
+
+
+def newly_given_up(data):
+    """Keys that reached TRIES without being read and that no run has told yet. Writes them down as told,
+    and marks such a link given_up in its own file."""
+    done, tries = history(data)
+    told = _load(os.path.join(data, GIVEN_UP)) or []
+    new = sorted(k for k, n in tries.items() if n >= TRIES and k not in done and list(k) not in told)
+    if new:
+        _dump(os.path.join(data, GIVEN_UP), told + [list(k) for k in new])
+        for k in new:
+            if k[0] == "link":
+                path = os.path.join(data, "links", k[1], "link.json")
+                link = _load(path)
+                if isinstance(link, dict):
+                    _dump(path, dict(link, state="given_up"))
+    return new
 
 
 def next_part(data, start_day, max_characters):
@@ -329,11 +350,9 @@ def _run_roles(ctx, run_role, result, checks, carry, part, out, entries):
         result["problems"].append("the reader wrote no findings file that can be read")
         return result
     result["reader_read"] = True
-    # What the reader wrote about: an item it stopped before is not read, and comes again (history).
-    result["covered"] = sorted({i.get("item") for i in findings_doc.get("items") or [] if isinstance(i, dict)
-                                and isinstance(i.get("item"), str) and i.get("main_point")}
-                               | {f.get("item") for f in findings_doc.get("findings") or [] if isinstance(f, dict)
-                                  and isinstance(f.get("item"), str)})
+    # The items the reader wrote a finding for: an item it stopped before is not read, and comes again (history).
+    result["covered"] = sorted({f.get("item") for f in findings_doc.get("findings") or [] if isinstance(f, dict)
+                                and isinstance(f.get("item"), str)})
     _dump(os.path.join(out, "result.json"), result)
     check = checks.check_findings(findings_doc, snap)
     _dump(os.path.join(out, "reader", "checked.json"), check)
@@ -487,11 +506,16 @@ def main(argv=None):
     caps = {e["role"]: e["cap_cents"] for e in entries}
 
     if args.reserve_only:
+        gone = newly_given_up(args.data)
+        if gone:
+            print(f"daily: {len(gone)} items and links were left unread by {TRIES} runs and are not sent again "
+                  f"(listed in {GIVEN_UP})")
         day, items, links = next_part(args.data, plan["start_day"], plan["max_characters"])
         if not items and not links:
             print("daily: nothing waits for the reader")
-            print("Problem report: none")
-            return 0
+            print(f"Problem report: {len(gone)} items and links were given up after {TRIES} runs left them unread "
+                  f"(listed in {GIVEN_UP})." if gone else "Problem report: none")
+            return 3 if gone else 0
         stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H%M%SZ")
         spent = month_spent(args.data, stamp[:7])
         if spent + sum(caps.values()) > plan["month_cap_cents"]:
@@ -502,6 +526,7 @@ def main(argv=None):
         home = os.path.join(args.data, "days", day or args.today, "watch", stamp)
         _dump(os.path.join(home, "started.json"), {"day": day, "items": [i["item"] for i in items],
                                                    "links": [n for n, _ in links], "caps": caps,
+                                                   "given_up_before": [list(k) for k in gone],
                                                    "month_spent_before": spent})
         print(f"daily: run {stamp}: {len(items)} items of day {day or 'none'}, {len(links)} links; caps "
               f"{sum(caps.values())} cents; this month before it {spent} cents")
@@ -546,19 +571,24 @@ def main(argv=None):
         result.setdefault("costs", {}), result.setdefault("ends", {}), result.setdefault("reader_read", False)
     _dump(os.path.join(home, "result.json"), result)
     sent = [("item", started["day"], i) for i in started["items"]] + [("link", n) for n in started["links"]]
-    done, tries = history(args.data)
+    if started.get("given_up_before"):
+        result["problems"].append(f"{len(started['given_up_before'])} items and links were given up before this "
+                                  f"run, after {TRIES} runs left them unread (listed in {GIVEN_UP})")
+    done, _ = history(args.data)
     left = [k for k in sent if k not in done]
-    gone = [k for k in left if tries.get(k, 0) >= TRIES]
-    result["come_again"], result["given_up"] = len(left) - len(gone), len(gone)
+    gone = newly_given_up(args.data)
+    result["come_again"], result["given_up"] = len([k for k in left if k not in gone]), len(gone)
+    if result["come_again"]:
+        result["problems"].append(f"{result['come_again']} of the part's items and links were not written about")
     if gone:
         result["problems"].append(f"{len(gone)} of the part's items and links were left unread by {TRIES} runs "
-                                  "and are not sent again (listed in result.json)")
-        result["given_up_keys"] = [list(k) for k in gone]
+                                  f"and are not sent again (listed in {GIVEN_UP})")
     for name, link in links:
+        path = os.path.join(args.data, "links", name, "link.json")
+        link = _load(path)
         if isinstance(link, dict):
-            state = "read" if ("link", name) in done else "given_up" if ("link", name) in gone else WAITING
-            _dump(os.path.join(args.data, "links", name, "link.json"),
-                  dict(link, state=state, last_run=os.path.relpath(home, args.data)))
+            state = "read" if ("link", name) in done else link.get("state", WAITING)
+            _dump(path, dict(link, state=state, last_run=os.path.relpath(home, args.data)))
     _dump(os.path.join(home, "result.json"), result)
     print(public_summary(result, started), flush=True)
     print(problem_report(result), flush=True)

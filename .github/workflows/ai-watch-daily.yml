@@ -46,9 +46,14 @@ jobs:
         run: |
           code=0
           python3 ai-watch/daily.py --plan ai-watch/run/daily.json --data data --master . --reserve-only > "$RUNNER_TEMP/said.txt" || code=$?
+          # What was given up is told once: its list and the links' files are kept whatever happens next.
+          if [ -f data/given-up.json ]; then git -C data add given-up.json; fi
+          if [ -d data/links ]; then git -C data add -A -- links; fi
           if [ "$code" -ne 0 ] || grep -q "nothing waits" "$RUNNER_TEMP/said.txt"; then
             cat "$RUNNER_TEMP/said.txt"
             echo "RUN=" >> "$GITHUB_ENV"
+            kept=$(bash ai-watch/save.sh data "AI watch: nothing read this time") || true
+            echo "the private repository: $kept"
             exit "$code"
           fi
           run=$(tail -n 1 "$RUNNER_TEMP/said.txt")
@@ -104,8 +109,9 @@ jobs:
         if: always() && env.RUN != ''
         run: |
           git -C data add -A -- "$RUN"
-          # links/ exists only once the owner has handed over a link.
+          # links/ exists only once the owner has handed over a link, given-up.json once something was given up.
           if [ -d data/links ]; then git -C data add -A -- links; fi
+          if [ -f data/given-up.json ]; then git -C data add given-up.json; fi
           kept=$(bash ai-watch/save.sh data "AI watch: read ${RUN##*/}" "watch-unsaved/$GITHUB_RUN_ID") || true
           echo "the run in the private repository: $kept"
           echo "KEPT=$kept" >> "$GITHUB_ENV"

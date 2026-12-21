@@ -105,6 +105,41 @@ class Queue(unittest.TestCase):
         self.run_on("2026-12-22", "2026-12-22T020000Z", [], read=True, links=["2026-12-21/opus"], covered=["L01"])
         self.assertEqual(daily.next_part(self.data, "2026-12-22", 1000), (None, [], []))
 
+    def test_an_item_with_only_a_main_point_is_not_read(self):
+        sys.modules["checks"] = StubChecks()
+        tmp = tempfile.mkdtemp()
+        try:
+            put(os.path.join(tmp, "day", "index.json"), {"day": "2026-12-22", "items": []})
+            put(os.path.join(tmp, "places", "README.md"), "places")
+
+            def run_role(entry, folder, out_dir):
+                if entry["role"] == "reader":
+                    put(os.path.join(out_dir, "outputs", "findings.json"),
+                        {"items": [{"item": "01", "main_point": "x"}, {"item": "02", "main_point": "y"}],
+                         "findings": [{"id": "F01", "item": "01"}]})
+                return {"end": "end_turn", "cost_cents": 1}
+            result = daily.run_part({"part": tmp, "out": os.path.join(tmp, "out"), "entries": daily.read_plan(PLAN),
+                                     "carry": lambda *a: {}}, run_role)
+            self.assertEqual(result["covered"], ["01"])
+        finally:
+            shutil.rmtree(tmp)
+            sys.modules.pop("checks", None)
+
+    def test_a_run_stopped_during_its_reader_is_a_try(self):
+        self.day("2026-12-22", [10])
+        for stamp in ("2026-12-22T020000Z", "2026-12-23T020000Z"):
+            self.run_on("2026-12-22", stamp, ["01"], read=False, finished=False, ends={"reader": "starting"})
+        self.assertEqual(daily.next_part(self.data, "2026-12-22", 1000), (None, [], []))
+
+    def test_what_is_given_up_is_told_once_and_the_link_is_marked(self):
+        self.link("opus", 10)
+        for stamp in ("2026-12-22T020000Z", "2026-12-23T020000Z"):
+            self.run_on("2026-12-22", stamp, [], read=True, finished=False, links=["2026-12-21/opus"])
+        self.assertEqual(daily.newly_given_up(self.data), [("link", "2026-12-21/opus")])
+        self.assertEqual(daily.newly_given_up(self.data), [])
+        with open(os.path.join(self.data, "links", "2026-12-21", "opus", "link.json"), encoding="utf-8") as f:
+            self.assertEqual(json.load(f)["state"], "given_up")
+
     def test_a_heavy_day_is_read_in_parts(self):
         self.day("2026-12-22", [600, 600, 100])
         _, items, _ = daily.next_part(self.data, "2026-12-22", 1000)
