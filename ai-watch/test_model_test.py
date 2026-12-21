@@ -3,8 +3,10 @@
 No test here reaches Anthropic or GitHub or spends anything. The keys below are made-up words.
 Run: python3 -m unittest ai-watch/test_model_test.py
 """
+import contextlib
 import copy
 import importlib.util
+import io
 import json
 import os
 import sys
@@ -423,6 +425,16 @@ class Run(unittest.TestCase):
             call = tool("glob", pattern=pattern, **({"path": path} if path else {}))
             self.assertEqual(len(mt.audit([call], "judge")["outside"]), 1, pattern)
 
+    def test_reading_back_a_long_tool_result_the_container_kept_is_not_a_call_outside(self):
+        kept = "/tmp/repl-output-sevt_01AbCdEf.txt"
+        audit = mt.audit([tool("read", file_path=kept), tool("read", file_path=kept)], "judge")
+        self.assertEqual(audit["outside"], [])
+        self.assertEqual(audit["kept_results_read"], 2)
+        for call in (tool("write", file_path=kept), tool("grep", pattern="key", path=kept),
+                     tool("read", file_path="/tmp/notes.txt"), tool("read", file_path="/tmp/repl-output-sevt_01/../x"),
+                     tool("read", file_path=kept + "/../../etc/hostname")):
+            self.assertEqual(len(mt.audit([call], "judge")["outside"]), 1, call["input"])
+
     def test_the_line_for_the_public_log_holds_counts_and_costs_and_no_id_or_text(self):
         client = StandIn([("idle", [idle("end_turn")])])
         r = self.run_it(client)
@@ -532,7 +544,8 @@ class Round(unittest.TestCase):
 
         def held(only, folder):
             out = os.path.join(self.runs, folder)
-            mt.main(["--plan", path, "--out", out, "--reserve", "--only", only])
+            with contextlib.redirect_stdout(io.StringIO()):
+                mt.main(["--plan", path, "--out", out, "--reserve", "--only", only])
             with open(os.path.join(out, "started.json"), encoding="utf-8") as f:
                 return [s["name"] for s in json.load(f)["sessions"]]
 
@@ -546,7 +559,8 @@ class Round(unittest.TestCase):
         with open(path, "w", encoding="utf-8") as f:
             json.dump(plan(), f)
         out = os.path.join(self.runs, "now")
-        self.assertEqual(mt.main(["--plan", path, "--out", out, "--reserve"]), 0)
+        with contextlib.redirect_stdout(io.StringIO()):     # the line for the job's log is not part of a test's
+            self.assertEqual(mt.main(["--plan", path, "--out", out, "--reserve"]), 0)
         self.assertEqual(mt.spent_before(self.runs), 100)
         with self.assertRaises(SystemExit) as stopped:      # the lock file is not there: no agent can be named
             mt.main(["--plan", path, "--out", out, "--lock", os.path.join(self.tmp.name, "no-lock.json"),

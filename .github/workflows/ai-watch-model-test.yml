@@ -124,7 +124,8 @@ jobs:
               echo "branch for the $role: unchanged, $(git ls-tree -r --name-only "$parent" | wc -l) files"; continue
             fi
             commit=$(git "${me[@]}" commit-tree "$tree" ${parent:+-p "$parent"} -m "Model test: the material of the $role")
-            git push --quiet origin "$commit:refs/heads/test/$role"
+            # GitHub answers a new branch with a line that names the private repository: kept out of this log.
+            git push --quiet origin "$commit:refs/heads/test/$role" 2>/dev/null || { echo "branch for the $role: could not be pushed"; exit 1; }
             echo "branch for the $role: $(git ls-tree -r --name-only "$commit" | wc -l) files"
           done
       - name: Set the round's caps aside under the test's ceiling

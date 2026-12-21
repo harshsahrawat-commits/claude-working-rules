@@ -342,12 +342,17 @@ def _inside(path, roots):
     return "/.git/" not in clean + "/" and (clean + "/").startswith(tuple(root + "/" for root in roots))
 
 
+# A tool result too long for one message is kept by the container in a file of this name, and the agent reads
+# it back. No tool of a role can write there, so reading it opens nothing the agent was not already given.
+KEPT_RESULT = re.compile(r"/tmp/repl-output-sevt_[A-Za-z0-9]+\.txt")
+
+
 def audit(events, role):
     """How often each tool was called, and every call that left the two folders a role may use.
 
     .git counts as outside: it holds the repository's other branches. A search pattern is judged by the part
-    before its first wildcard."""
-    calls, outside = {}, set()
+    before its first wildcard. Reading back a long tool result the container kept is counted on its own."""
+    calls, outside, kept = {}, set(), 0
     for e in events:
         if e.get("type") != "agent.tool_use":
             continue
@@ -360,6 +365,9 @@ def audit(events, role):
             continue
         roots = (OUTPUTS,) if name == "write" else (MOUNT, OUTPUTS)
         paths = [inputs[k] for k in ("file_path", "path") if isinstance(inputs.get(k), str)]
+        if name == "read" and len(paths) == 1 and KEPT_RESULT.fullmatch(paths[0]):
+            kept += 1
+            continue
         strayed = [p for p in paths if not _inside(p, roots)]
         if not strayed and name == "glob" and isinstance(inputs.get("pattern"), str):
             pattern = inputs["pattern"]
@@ -370,7 +378,7 @@ def audit(events, role):
         outside.update(f"{name} {p[:120]}" for p in strayed)
         if name == "grep" and not paths and not _inside(WORKDIR, roots):   # it searches the whole working folder
             outside.add("grep with no folder named")
-    return {"calls": calls, "outside": sorted(outside)}
+    return {"calls": calls, "outside": sorted(outside), "kept_results_read": kept}
 
 
 def public_line(r):

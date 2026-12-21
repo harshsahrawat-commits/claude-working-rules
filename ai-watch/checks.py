@@ -36,6 +36,8 @@ FINDING_LINES = ("id", "item", "url", "page_date", "heading", "kind", "what_chan
 RECORD_LINES = ("finding", "page_words", "url", "page_date", "kind", "today", "today_note", "gap", "places",
                 "places_note", "whose", "changes", "instead", "proof", "reason", "outcome", "by_date",
                 "look_again_on", "settles", "line_for_owner")
+# Three lines of a record belong to one outcome each. A record with another outcome may leave them out.
+ONLY_FOR = {"by_date": "do_by_a_date", "look_again_on": "look_again_later", "settles": "look_again_later"}
 VERDICT_LINES = ("finding", "verdict", "checked", "what_is_wrong", "evidence", "should_be")
 MAY_BE_EMPTY = ("details", "today", "places", "changes", "evidence")
 QUOTE_LIMIT = 700   # the agents are told about 600 characters
@@ -53,6 +55,11 @@ def loosen(text):
         text = text.replace(a, b)
     text = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", text)
     return squash(re.sub(r"[*_`#>|\\]", "", text))
+
+
+def unmarked(line):
+    """A line without the mark that makes it an entry of a list (`- `, `* `, `3. `)."""
+    return re.sub(r"^\s*(?:[-*+]|\d+[.)])\s+", "", line)
 
 
 class Snapshot:
@@ -203,7 +210,8 @@ def _quoted_line(rep, snap, who, line_name, entry, need=("file", "line", "words"
             rep.problem(who, line_name, "file_not_in_snapshot", f"no such page: {path[:80]!r}")
         else:
             found = _page_quotes(rep, who, line_name, [words], page)
-            whole_lines = {squash(l) for l in page.split("\n")} | {loosen(l) for l in page.split("\n")}
+            whole_lines = {form(text) for l in page.split("\n") for text in (l, unmarked(l))
+                           for form in (squash, loosen)}
             if found and len(squash(words)) < SHORT_QUOTE and not {squash(words), loosen(words)} & whole_lines:
                 rep.problem(who, line_name, "quote_too_short",
                             f"{path}: quote the whole line or at least {SHORT_QUOTE} characters")
@@ -218,7 +226,7 @@ def _quoted_line(rep, snap, who, line_name, entry, need=("file", "line", "words"
         else:
             rep.problem(who, line_name, "words_not_on_line", f"{path}:{number} does not hold {words[:60]!r}")
             return
-    if len(words.strip()) < SHORT_QUOTE and words.strip() != line.strip():
+    if len(words.strip()) < SHORT_QUOTE and words.strip() not in (line.strip(), unmarked(line).strip()):
         rep.problem(who, line_name, "quote_too_short",
                     f"{path}:{number}: quote the whole line or at least {SHORT_QUOTE} characters")
 
@@ -367,20 +375,26 @@ def _outcome_rules(rep, who, r):
 
     outcome, gap, kind, changes = r["outcome"], r["gap"], r["kind"], r["changes"]
     if outcome == "fix_now":
-        if not changes:
-            no("fix_now changes a line, and this record changes none")
+        if not changes and squash(r["instead"]).lower().rstrip(".") in ("nothing", "none"):
+            no("fix_now changes a line, or says in `instead` what a thread changes in a place that is not a "
+               "file here, and this record does neither")
         if gap not in ("line_wrong", "rule_not_followed"):
             no("fix_now needs a line that is wrong or a rule that is not followed")
         elif kind == "advice" and gap != "rule_not_followed":
             no("fix_now is not for advice")
     if outcome in NO_CHANGE and changes:
         no(f"{outcome} changes nothing, and this record carries a change")
-    if outcome == "do_by_a_date" and not _a_day(r["by_date"]):
+    for name, its_outcome in ONLY_FOR.items():
+        if outcome == its_outcome and name not in r:
+            rep.problem(who, name, "missing_line", f"{outcome} needs the line {name}")
+        elif outcome == its_outcome and not r[name].strip():
+            rep.problem(who, name, "empty_line", f"{outcome} needs the line {name}, and it is empty")
+    if outcome == "do_by_a_date" and r.get("by_date", "").strip() and not _a_day(r["by_date"]):
         rep.problem(who, "by_date", "date_not_a_day", "do_by_a_date needs by_date as a day, like 2027-02-16")
     if outcome == "look_again_later":
-        if not _a_day(r["look_again_on"]):
+        if r.get("look_again_on", "").strip() and not _a_day(r["look_again_on"]):
             rep.problem(who, "look_again_on", "date_not_a_day", "look_again_later needs look_again_on as a day")
-        if r["settles"].strip().lower().startswith("not used"):
+        if r.get("settles", "").strip().lower().startswith("not used"):
             no("look_again_later says what would settle it")
     if outcome == "already_followed":
         if gap != "already_do":
@@ -413,7 +427,7 @@ def check_records(records, findings_doc, snap):
         if who not in findings:
             rep.problem(who, "finding", "finding_unknown", "no finding carries this id")
             continue
-        if not _lines(rep, who, r, RECORD_LINES):
+        if not _lines(rep, who, r, [n for n in RECORD_LINES if n not in ONLY_FOR]):
             continue
         item_id = findings[who].get("item")
         item = snap.items.get(item_id, {}) if isinstance(item_id, str) else {}
@@ -429,7 +443,7 @@ def check_records(records, findings_doc, snap):
         done = set()
         for change in r["changes"]:
             _change(rep, snap, who, change, r["outcome"], done)
-        text_lines = [n for n in RECORD_LINES if n not in MAY_BE_EMPTY and n != "page_words"]
+        text_lines = [n for n in RECORD_LINES if n not in MAY_BE_EMPTY and n != "page_words" and n in r]
         if not all(isinstance(r[n], str) for n in text_lines):
             rep.problem(who, "record", "not_the_shape", "a line that should be text is not")
         elif all(values):
