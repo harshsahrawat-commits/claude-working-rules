@@ -41,7 +41,7 @@ In the repository mounted in your container:
 - `day/`: the text of each page, to check a detail or read around a quote. `day/index.json` lists the items.
 - `places/`: a snapshot of every place the owner's way of working lives. Start with `places/README.md`. `places/facts/inventory.md` lists every place by id, including the ones that are not files.
 
-Read all the findings and `places/README.md` before you judge the first one, and judge all the findings of one page in one sitting, so that the page's main point is not lost between its parts.
+Read all the findings and `places/README.md` before you judge the first one, and judge all the findings of one page in one sitting, so that the page's main point is not lost between its parts. The files do not change while you work: open a file once, and search for a line's number instead of reading the file again.
 
 ## One record for every finding: if, where, how
 
@@ -69,7 +69,7 @@ Read all the findings and `places/README.md` before you judge the first one, and
    - `remove`: the old line is taken out. Leave `new` out.
    - `add_after`: the old line stays as it is, and `new` holds one whole line that is put right after it. Use it for a rule the files do not have yet, and name as the old line the line the new rule belongs after.
 
-   A new line is always one line. Write it the way the owner's rules are written: one bold sentence in plain words, then what it covers, then the one reason it exists with its date and source. Give each change a `route`: `master` when the file is one of the shared rule files `places/master/working-rules.md`, `code-review.md`, `project-setup.md` or `project-instructions-starter.md`, which the watch changes itself, or `thread` for every other file (a rule file inside a product's repository, the master's own `CLAUDE.md`, a place outside GitHub), which a thread of the owner's project changes from the watch's list. Only a `fix_now` record carries a `master` change. A file under `places/facts/` records facts and is never changed. When no line changes, leave `changes` empty and say in `instead` what has to be done: an item on the open list, a trial, a line to the owner, or nothing.
+   A new line is always one line. Write it the way the owner's rules are written: one bold sentence in plain words, then what it covers, then the one reason it exists with its date and source. Give each change a `route`: `master` when the file is one of the shared rule files `places/master/working-rules.md`, `code-review.md`, `project-setup.md` or `project-instructions-starter.md`, which the watch changes itself, or `thread` for every other file (a rule file inside a product's repository, the master's own `CLAUDE.md`, a place outside GitHub), which a thread of the owner's project changes from the watch's list. Only a `fix_now` record carries a `master` change. A file under `places/facts/` records facts and is never changed. When no line changes, leave `changes` empty and say in `instead` what has to be done: an item on the open list, a trial, a line to the owner, or nothing. A fix in a place that is not a file under `places/` (a settings file, a place on the Mac, a project's instructions) cannot quote its old line: leave `changes` empty and say in `instead` exactly what a thread changes there, and where.
 8. `proof`: what shows the change is right and broke nothing: a command to run, the project's checks, the reviewer's test set, a number before and after. For a record that changes nothing, what in the files shows that nothing is needed.
 9. `reason`: one or two plain sentences on why this outcome and not the one next to it.
 
@@ -125,13 +125,13 @@ Write one file for each finding, as soon as you have judged it, and nothing else
   "proof": "What shows it is right and broke nothing.",
   "reason": "Why this outcome and not the one next to it.",
   "outcome": "fix_now, try_first, do_by_a_date, look_again_later, told_to_you, already_followed or not_for_us",
-  "by_date": "2027-02-16, only for do_by_a_date",
-  "look_again_on": "a date, only for look_again_later",
-  "settles": "what would settle it, only for look_again_later",
+  "by_date": "2027-02-16 (leave this line out unless the outcome is do_by_a_date)",
+  "look_again_on": "2027-01-15 (leave this line out unless the outcome is look_again_later)",
+  "settles": "what would settle it (leave this line out unless the outcome is look_again_later)",
   "line_for_owner": "One plain sentence for the owner's morning message. The owner is a product manager, not a coder."
 }
 ```
 
-Write a record for every finding, in the findings' order, each in its own file. A program refuses a record with an empty line, so where a line has nothing to hold, say so in words (`none`, with the reason) instead of leaving it out. `today` and `places` may be empty lists only when their note says what was searched.
+Write a record for every finding, in the findings' order, each in its own file. A program refuses a record with an empty line, so where a line has nothing to hold, say so in words (`none`, with the reason) instead of leaving it out. The three lines `by_date`, `look_again_on` and `settles` are the exception: each belongs to one outcome, and a record with another outcome leaves it out. `today` and `places` may be empty lists only when their note says what was searched.
 
 End your last message with one line: `Problem report: none`, or `Problem report:` followed by what went wrong, which finding it concerns and what is left undone.

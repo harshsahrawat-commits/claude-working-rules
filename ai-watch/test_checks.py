@@ -24,7 +24,7 @@ APP = "- **The app's own rule.** The app runs `tool check` in its build script b
 MAC = "- The tool on the Mac: version 3.0, seen on 18 December 2026."
 PAGE_1 = ("# The tool needs a newer version\n\nDec 1, 2026\n\nFrom March 1, 2027, `tool check` needs version 3.2 "
           "or later.\n\nRun `tool check --all` before **every** release, it\u2019s what we recommend.\n")
-PAGE_2 = "# Sheets for everyone\n\nSheets are now available on every plan.\n"
+PAGE_2 = "# Sheets for everyone\n\nSheets are now available on every plan.\n\n- Account type: Team\n"
 FILES = {
     "day/index.json": json.dumps({"day": "2026-12-21", "items": [
         {"item": "01", "file": "day/items/01-tool.md", "url": "https://example.com/tool", "page_date": "Dec 1, 2026"},
@@ -402,6 +402,14 @@ class Records(Base):
         r = self.records(lambda x: x.update(changes=[]))
         self.assertEqual(self.codes(r), ["outcome_rule"])
 
+    def test_fix_now_may_leave_the_change_to_a_thread_when_the_place_is_not_a_file_of_the_snapshot(self):
+        base = dict(kind="advice", gap="rule_not_followed", changes=[],
+                    instead="A thread adds the six deny rules to the app's settings file, which is not a file here.")
+        self.assertEqual(self.records(lambda x: x.update(base))["problems"], [])
+        for nothing in ("nothing", "Nothing.", "none", " None. "):
+            r = self.records(lambda x, n=nothing: x.update(base, instead=n))
+            self.assertEqual(self.codes(r), ["outcome_rule"], nothing)
+
     def test_fix_now_is_refused_for_advice(self):
         r = self.records(lambda x: x.update(kind="advice"))
         self.assertEqual(self.codes(r), ["outcome_rule"])
@@ -444,6 +452,43 @@ class Records(Base):
         self.assertEqual(self.codes(r), ["date_not_a_day"])
         r = self.records(lambda x: x.update(base, look_again_on="2027-01-15"))
         self.assertEqual(self.codes(r), ["outcome_rule"])
+
+    def test_the_three_lines_of_one_outcome_may_be_left_out_of_a_record_with_another_outcome(self):
+        def leave_out(x):
+            for name in ("by_date", "look_again_on", "settles"):
+                x.pop(name)
+        r = self.records(leave_out)
+        self.assertEqual(r["problems"], [])
+        self.assertEqual(r["accepted"], ["F01", "F02"])
+        r = self.records(lambda x: x.update(by_date="", look_again_on="", settles=""))
+        self.assertEqual(r["problems"], [])
+
+    def test_do_by_a_date_without_its_date_is_refused(self):
+        base = dict(outcome="do_by_a_date", gap="nothing_and_should", changes=[], instead="An item on the open list.")
+
+        def leave_out(x):
+            x.update(base)
+            x.pop("by_date")
+        r = self.records(leave_out)
+        self.assertEqual(self.codes(r), ["missing_line"])
+        self.assertEqual(r["refused"], ["F01"])
+
+    def test_look_again_later_without_its_day_or_what_would_settle_it_is_refused(self):
+        base = dict(outcome="look_again_later", gap="nothing_and_should", changes=[], instead="Look again.",
+                    look_again_on="2027-01-15", settles="The feature leaves preview.")
+        for name in ("look_again_on", "settles"):
+            def leave_out(x, n=name):
+                x.update(base)
+                x.pop(n)
+            r = self.records(leave_out)
+            self.assertEqual(self.codes(r), ["missing_line"], name)
+            r = self.records(lambda x, n=name: x.update(base, **{n: ""}))
+            self.assertEqual(self.codes(r), ["empty_line"], name)
+
+    def test_a_line_of_one_outcome_that_is_there_is_text(self):
+        r = self.records(lambda x: x.update(by_date=20270216))
+        self.assertEqual(self.codes(r), ["not_the_shape"])
+        self.assertEqual(r["refused"], ["F01"])
 
     def test_a_record_that_changes_nothing_carries_no_change(self):
         for outcome, gap in (("already_followed", "already_do"), ("not_for_us", "not_ours"),
@@ -530,6 +575,15 @@ class Verdicts(Base):
         long = "From March 1, 2027, `tool check` needs version 3.2"
         r = self.verdicts(lambda d: d["verdicts"][1].update(evidence=[{"file": "day/items/01-tool.md", "words": long}]))
         self.assertEqual(r["problems"], [])
+
+    def test_a_whole_entry_of_a_list_on_a_page_may_be_quoted_without_its_mark(self):
+        def quote(words):
+            def change(doc):
+                doc["verdicts"][1]["evidence"] = [{"file": "day/items/02-sheets.md", "words": words}]
+            return self.verdicts(change)
+        for whole in ("- Account type: Team", "Account type: Team"):
+            self.assertEqual(quote(whole)["problems"], [], whole)
+        self.assertEqual(self.codes(quote("type: Team")), ["quote_too_short"])
 
     def test_records_that_are_not_the_agreed_shape_stop_no_verdict_check(self):
         odd = dict(good_record(), finding=["F01"])

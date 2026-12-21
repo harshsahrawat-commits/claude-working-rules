@@ -425,6 +425,16 @@ class Run(unittest.TestCase):
             call = tool("glob", pattern=pattern, **({"path": path} if path else {}))
             self.assertEqual(len(mt.audit([call], "judge")["outside"]), 1, pattern)
 
+    def test_reading_back_a_long_tool_result_the_container_kept_is_not_a_call_outside(self):
+        kept = "/tmp/repl-output-sevt_01AbCdEf.txt"
+        audit = mt.audit([tool("read", file_path=kept), tool("read", file_path=kept)], "judge")
+        self.assertEqual(audit["outside"], [])
+        self.assertEqual(audit["kept_results_read"], 2)
+        for call in (tool("write", file_path=kept), tool("grep", pattern="key", path=kept),
+                     tool("read", file_path="/tmp/notes.txt"), tool("read", file_path="/tmp/repl-output-sevt_01/../x"),
+                     tool("read", file_path=kept + "/../../etc/hostname")):
+            self.assertEqual(len(mt.audit([call], "judge")["outside"]), 1, call["input"])
+
     def test_the_line_for_the_public_log_holds_counts_and_costs_and_no_id_or_text(self):
         client = StandIn([("idle", [idle("end_turn")])])
         r = self.run_it(client)
