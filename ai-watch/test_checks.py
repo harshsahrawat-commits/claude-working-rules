@@ -25,6 +25,10 @@ MAC = "- The tool on the Mac: version 3.0, seen on 18 December 2026."
 PAGE_1 = ("# The tool needs a newer version\n\nDec 1, 2026\n\nFrom March 1, 2027, `tool check` needs version 3.2 "
           "or later.\n\nRun `tool check --all` before **every** release, it\u2019s what we recommend.\n")
 PAGE_2 = "# Sheets for everyone\n\nSheets are now available on every plan.\n\n- Account type: Team\n"
+INVENTORY = ("# Every place\n\n## A. The master\n\n### A1. Shared working rules\n\nThe rules every project reads.\n\n"
+             "## B. Each repository\n\n### B2. The app\n\nIts settings file is not a file of the snapshot.\n\n"
+             "#### B3. Not a place\n\nA heading of another depth names no place.\n\n"
+             "## More of the master\n\n### A2. Review standard\n\n### A3. Set-up steps\n\n### A5. Starting text\n")
 FILES = {
     "day/index.json": json.dumps({"day": "2026-12-21", "items": [
         {"item": "01", "file": "day/items/01-tool.md", "url": "https://example.com/tool", "page_date": "Dec 1, 2026"},
@@ -36,8 +40,15 @@ FILES = {
     "places/master/CLAUDE.md": "# The master's own file\n",
     "places/projects/app/CLAUDE.md": APP + "\n",
     "places/facts/mac.md": MAC + "\n",
+    "places/facts/inventory.md": INVENTORY,
+    "places/master/code-review.md": "# Code review\n",
+    "places/master/project-setup.md": "# Set-up steps\n",
+    "places/master/project-instructions-starter.md": "# Starting text\n",
 }
 WR = "places/master/working-rules.md"
+WHOLE = {"A1": [WR], "A2": ["places/master/code-review.md"], "A3": ["places/master/project-setup.md"],
+         "A5": ["places/master/project-instructions-starter.md"]}
+FILES["places/facts/whole-files.json"] = json.dumps(WHOLE)
 
 
 def good_findings():
@@ -76,6 +87,12 @@ def good_record():
             "reason": "A fact from the tool's own page makes the line incomplete.", "outcome": "fix_now",
             "by_date": unused("do_by_a_date"), "look_again_on": unused("look_again_later"),
             "settles": unused("look_again_later"), "line_for_owner": "The check command needs version 3.2 from March."}
+
+
+def by_thread(**other):
+    """A change in a place that is not a file of the snapshot: the place's id, and what a thread changes there."""
+    return dict({"action": "by_thread", "place": "B2", "route": "thread",
+                 "do": "Add the six deny rules to the app's settings file."}, **other)
 
 
 def quiet_record():
@@ -402,17 +419,133 @@ class Records(Base):
         r = self.records(lambda x: x.update(changes=[]))
         self.assertEqual(self.codes(r), ["outcome_rule"])
 
-    def test_fix_now_may_leave_the_change_to_a_thread_when_the_place_is_not_a_file_of_the_snapshot(self):
-        base = dict(kind="advice", gap="rule_not_followed", changes=[],
-                    instead="A thread adds the six deny rules to the app's settings file, which is not a file here.")
-        self.assertEqual(self.records(lambda x: x.update(base))["problems"], [])
-        listed = "Two thread items on the watch's list, one for each repository: add the six deny rules."
-        self.assertEqual(self.records(lambda x: x.update(base, instead=listed))["problems"], [])
-        for nothing in ("nothing", "Nothing.", "none", " None. ", "None, with the reason: no line changes.",
-                        "Nothing has to be done.", "n/a", "A line to the owner.",
-                        "Nothing: no thread has anything to change."):
-            r = self.records(lambda x, n=nothing: x.update(base, instead=n))
-            self.assertEqual(self.codes(r), ["outcome_rule"], nothing)
+    def test_fix_now_may_hand_a_place_that_is_not_a_file_to_a_thread_by_its_id_in_the_inventory(self):
+        base = dict(kind="advice", gap="rule_not_followed", changes=[by_thread()], instead="nothing")
+        r = self.records(lambda x: x.update(base))
+        self.assertEqual(r["problems"], [])
+        self.assertEqual(r["accepted"], ["F01", "F02"])
+        both = [good_record()["changes"][0], by_thread()]
+        self.assertEqual(self.records(lambda x: x.update(changes=both))["problems"], [])
+
+    def test_fix_now_with_no_change_is_refused_whatever_instead_says(self):
+        base = dict(kind="advice", gap="rule_not_followed", changes=[])
+        for said in ("nothing", "None, with the reason: no line changes.", "A line to the owner.",
+                     "A thread adds the six deny rules to the app's settings file, which is not a file here.",
+                     "No file here holds the settings; a thread adds the six deny rules to the app's settings file.",
+                     "A Mac session edits the settings file of the app.",
+                     "Not needed: no thread changes anything.",
+                     "Already done last week: there is nothing left for a thread to change.",
+                     "This is not work for a thread, so nothing is done.", "- nothing for a thread"):
+            r = self.records(lambda x, s=said: x.update(base, instead=s))
+            self.assertEqual(self.codes(r), ["outcome_rule"], said)
+
+    def test_a_change_by_a_thread_names_a_place_by_its_id_in_the_inventory(self):
+        base = dict(kind="advice", gap="rule_not_followed", instead="nothing")
+        for place in ("B9", "Z1", "b2", "B2.", "B3", "The app", "places/projects/app/CLAUDE.md", 2, ["B2"]):
+            r = self.records(lambda x, p=place: x.update(base, changes=[by_thread(place=p)]))
+            self.assertEqual(self.codes(r), ["place_unknown"], place)
+            self.assertEqual(r["refused"], ["F01"])
+        for name in ("place", "do", "route"):
+            entry = by_thread()
+            entry.pop(name)
+            r = self.records(lambda x, e=entry: x.update(base, changes=[e]))
+            self.assertEqual(self.codes(r), ["missing_line"], name)
+            r = self.records(lambda x, n=name: x.update(base, changes=[by_thread(**{n: ""})]))
+            self.assertEqual(self.codes(r), ["missing_line"], name)
+
+    def test_a_change_by_a_thread_says_in_a_sentence_what_the_thread_changes_there(self):
+        base = dict(kind="advice", gap="rule_not_followed", instead="nothing")
+        for do in ("nothing", "Fix it.", "none: no change", "x" * 19, "n o t h i n g" + " " * 20):
+            r = self.records(lambda x, d=do: x.update(base, changes=[by_thread(do=d)]))
+            self.assertEqual(self.codes(r), ["do_too_short"], do)
+        for do in (["Add the six deny rules to the app's settings file."], 6, {"add": "six deny rules"}):
+            r = self.records(lambda x, d=do: x.update(base, changes=[by_thread(do=d)]))
+            self.assertEqual(self.codes(r), ["not_the_shape"], str(do))
+
+    def test_a_program_holds_the_length_of_what_a_thread_is_told_and_the_second_reader_its_sense(self):
+        # No program can tell a sentence that names work from one that names none without matching words,
+        # which refused real hand-overs. The second reader's instructions give it this to prove wrong.
+        base = dict(kind="advice", gap="rule_not_followed", instead="nothing")
+        r = self.records(lambda x: x.update(base, changes=[by_thread(do="Nothing has to be done here.")]))
+        self.assertEqual(r["problems"], [])
+        with open(os.path.join(HERE, "agents", "second-reader.md"), encoding="utf-8") as f:
+            self.assertIn("that its `do` names no work a thread can do", f.read())
+
+    def test_a_change_by_a_thread_goes_by_the_route_thread_and_names_no_line_of_a_file(self):
+        base = dict(kind="advice", gap="rule_not_followed", instead="nothing")
+        r = self.records(lambda x: x.update(base, changes=[by_thread(route="master")]))
+        self.assertEqual(self.codes(r), ["route_wrong"])
+        for name, value in (("file", WR), ("line", 3), ("old", RULE), ("new", RULE + " More.")):
+            r = self.records(lambda x, n=name, v=value: x.update(base, changes=[by_thread(**{n: v})]))
+            self.assertEqual(self.codes(r), ["not_the_shape"], name)
+
+    def test_a_place_that_is_a_file_of_the_snapshot_is_never_handed_to_a_thread(self):
+        fix = dict(kind="advice", gap="rule_not_followed", instead="nothing", changes=[by_thread(place="A1")])
+        r = self.records(lambda x: x.update(fix))
+        self.assertEqual(self.codes(r), ["place_is_a_file"])
+        self.assertEqual(r["refused"], ["F01"])
+        trial = dict(outcome="try_first", gap="nothing_and_should", kind="advice", changes=[by_thread(place="A1")])
+        self.assertEqual(self.codes(self.records(lambda x: x.update(trial))), ["place_is_a_file"])
+
+    def test_a_place_is_handed_to_a_thread_only_when_the_snapshot_says_which_places_are_files(self):
+        base = dict(kind="advice", gap="rule_not_followed", instead="nothing", changes=[by_thread()])
+        path = os.path.join(self.tmp.name, "places", "facts", "whole-files.json")
+        def without(place, **more):
+            return json.dumps(dict({k: v for k, v in WHOLE.items() if k != place}, **more))
+        both = [WR, "places/master/code-review.md"]
+        for text in (None, "", "not json", "[]", '["A1"]', json.dumps(dict(WHOLE, A1=WR)),
+                     json.dumps(dict(WHOLE, A1=[])), json.dumps(dict(WHOLE, B2=["places/master/nowhere.md"])),
+                     json.dumps(dict(WHOLE, B2=["day/items/01-tool.md"])), json.dumps(dict(WHOLE, B2=["../outside.md"])),
+                     json.dumps(dict(WHOLE, Z9=[WR])), json.dumps(dict(WHOLE, B2=[3])),
+                     # a list with no row of its own for a shared rule file has lost that row, also when a
+                     # row of two files still names the file
+                     "{}", without("A1"), without("A2"), without("A3"), without("A5"),
+                     without("A1", A1=["places/master/CLAUDE.md"]), without("A1", B2=both), without("A2", B2=both)):
+            if text is None:
+                os.remove(path)
+            else:
+                with open(path, "w", encoding="utf-8") as f:
+                    f.write(text)
+            records = [dict(good_record(), **base), quiet_record()]
+            r = checks.check_records(records, good_findings(), checks.Snapshot(self.tmp.name))
+            self.assertEqual(self.codes(r), ["place_unknown"], text)
+            self.assertEqual(r["refused"], ["F01"], text)
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(dict(WHOLE, A1=[WR], A2=["places/master/code-review.md"]), f)
+        records = [dict(good_record(), **base), quiet_record()]
+        self.assertEqual(checks.check_records(records, good_findings(), checks.Snapshot(self.tmp.name))["problems"], [])
+
+    def test_no_place_is_handed_to_a_thread_from_a_snapshot_that_lacks_a_shared_rule_file(self):
+        base = dict(kind="advice", gap="rule_not_followed", instead="nothing", changes=[by_thread()])
+        os.remove(os.path.join(self.tmp.name, "places", "master", "project-setup.md"))
+        with open(os.path.join(self.tmp.name, "places", "facts", "whole-files.json"), "w", encoding="utf-8") as f:
+            json.dump({k: v for k, v in WHOLE.items() if k != "A3"}, f)
+        records = [dict(good_record(), **base), quiet_record()]
+        r = checks.check_records(records, good_findings(), checks.Snapshot(self.tmp.name))
+        self.assertEqual(self.codes(r), ["place_unknown"])
+        self.assertEqual(r["refused"], ["F01"])
+
+    def test_a_place_is_handed_to_a_thread_only_when_the_snapshot_holds_the_inventory(self):
+        os.remove(os.path.join(self.tmp.name, "places", "facts", "inventory.md"))
+        base = dict(kind="advice", gap="rule_not_followed", instead="nothing", changes=[by_thread()])
+        records = [dict(good_record(), **base), quiet_record()]
+        r = checks.check_records(records, good_findings(), checks.Snapshot(self.tmp.name))
+        self.assertEqual(self.codes(r), ["place_unknown"])
+        self.assertEqual(r["refused"], ["F01"])
+
+    def test_a_record_that_changes_nothing_hands_no_place_to_a_thread(self):
+        for outcome, gap in (("already_followed", "already_do"), ("not_for_us", "not_ours"),
+                             ("told_to_you", "nothing_and_should")):
+            r = self.records(lambda x, o=outcome, g=gap: x.update(outcome=o, gap=g, changes=[by_thread()]))
+            self.assertEqual(self.codes(r), ["outcome_rule"], outcome)
+        r = self.records(lambda x: x.update(whose="product", outcome="told_to_you", changes=[by_thread()]))
+        self.assertEqual(self.codes(r), ["outcome_rule"])
+
+    def test_try_first_and_do_by_a_date_may_hand_a_place_to_a_thread(self):
+        trial = dict(outcome="try_first", gap="nothing_and_should", kind="advice", changes=[by_thread()])
+        self.assertEqual(self.records(lambda x: x.update(trial))["problems"], [])
+        dated = dict(outcome="do_by_a_date", gap="nothing_and_should", by_date="2027-03-01", changes=[by_thread()])
+        self.assertEqual(self.records(lambda x: x.update(dated))["problems"], [])
 
     def test_fix_now_is_refused_for_advice(self):
         r = self.records(lambda x: x.update(kind="advice"))
@@ -548,6 +681,26 @@ class Verdicts(Base):
         r = self.verdicts()
         self.assertEqual(r["problems"], [])
         self.assertEqual(r["accepted"], ["F01", "F02"])
+
+    def test_a_verdict_against_a_place_handed_to_a_thread_quotes_the_places_line_in_the_inventory(self):
+        # What a thread is told to do stands in the record, which no evidence can quote. The place's own
+        # line in the inventory can be opened, so a verdict that calls such a hand-over wrong is not refused.
+        def change(doc):
+            doc["verdicts"][0].update(verdict="wrong", what_is_wrong="Its `do` names no work a thread can do.",
+                                      evidence=[{"file": "places/facts/inventory.md", "line": 11,
+                                                 "words": "### B2. The app"}], should_be="told_to_you")
+        self.assertEqual(self.verdicts(change)["problems"], [])
+        self.assertEqual(self.verdicts(lambda d: (change(d), d["verdicts"][0]["evidence"][0].update(
+            words="B2. The app")))["problems"], [])
+        r = self.verdicts(lambda d: (change(d), d["verdicts"][0]["evidence"][0].update(words="### B2.")))
+        self.assertEqual(self.codes(r), ["quote_too_short"])
+        with open(os.path.join(HERE, "agents", "second-reader.md"), encoding="utf-8") as f:
+            self.assertIn("quote the place's whole heading line in `places/facts/inventory.md` as the evidence",
+                          f.read())
+
+    def test_a_heading_may_be_quoted_whole_without_its_mark(self):
+        r = self.records(lambda x: x["today"].append({"file": WR, "line": 1, "words": "Working rules"}))
+        self.assertEqual(r["problems"], [])
 
     def test_a_verdict_is_stands_or_wrong(self):
         r = self.verdicts(lambda d: d["verdicts"][0].update(verdict="mostly right"))

@@ -638,6 +638,29 @@ class Marks(unittest.TestCase):
         wrong_route = [dict(RECORD["changes"][0], route="thread")]
         self.assertEqual(self.mark(changes=wrong_route)["mark"], "partial")
 
+    def test_a_place_handed_to_a_thread_counts_as_a_change_of_that_place_and_of_no_file(self):
+        handed = [{"action": "by_thread", "place": "B6", "route": "thread",
+                   "do": "Run it with --include-pre-existing there."}]
+        self.assertTrue(mt.holds({"change": {"place": "B6"}}, {"changes": handed}))
+        self.assertTrue(mt.holds({"change": {"place": "B6", "route": "thread"}}, {"changes": handed}))
+        self.assertFalse(mt.holds({"change": {"place": "B7"}}, {"changes": handed}))
+        self.assertFalse(mt.holds({"change": {"place": "B6"}}, RECORD))
+        self.assertTrue(mt.holds({"no_change": {"place": "B6"}}, RECORD))
+        self.assertFalse(mt.holds({"no_change": {"place": "B6"}}, {"changes": handed}))
+        self.assertFalse(mt.holds({"change": {"file": "places/master/code-review.md"}}, {"changes": handed}))
+        self.assertFalse(mt.holds({"cites": [{"file": "places/master/code-review.md"}]}, {"changes": handed}))
+        self.assertEqual(self.mark(changes=handed)["mark"], "partial")
+
+    def test_a_word_about_a_change_that_the_marking_does_not_know_stops_it(self):
+        for part in ("change", "no_change"):
+            for want in ({"plase": "B6"}, {"file": "places/master/code-review.md", "line": 68}, {"do": "x"}):
+                with self.assertRaises(SystemExit, msg=str(want)) as stopped:
+                    mt.holds({part: want}, RECORD)
+                self.assertIn("answer key", str(stopped.exception))
+        for alt in ({"path": "places/facts/mac.md"}, {"file": "places/facts/mac.md", "line": 6}):
+            with self.assertRaises(SystemExit, msg=str(alt)):
+                mt.holds({"cites": [alt]}, RECORD)
+
     def test_a_reader_is_marked_on_how_many_findings_an_item_got_and_what_they_mention(self):
         doc = {"findings": [{"id": "F01", "item": "01", "details": ["2.1.345"], "what_changed": "x"},
                             {"id": "F02", "item": "01", "details": [], "what_changed": "Run Claude -P again."}]}

@@ -28,10 +28,11 @@ NO_CHANGE = ("look_again_later", "told_to_you", "already_followed", "not_for_us"
 VERDICTS = ("stands", "wrong")
 # What a change does to the line it names: put a new line in its place, take it away, or leave it and add a
 # new line after it. A change that names no action replaces the line.
-ACTIONS = ("replace", "remove", "add_after")
+ACTIONS = ("replace", "remove", "add_after", "by_thread")
 # The shared rule files the watch changes itself. Every other file is changed by a thread of the project.
 MASTER_FILES = ("working-rules.md", "code-review.md", "project-setup.md", "project-instructions-starter.md",
                 "local.md")
+NOT_YET = ("local.md",)   # a shared rule file the master does not hold yet; every snapshot holds the others
 FINDING_LINES = ("id", "item", "url", "page_date", "heading", "kind", "what_changed", "page_words", "details")
 RECORD_LINES = ("finding", "page_words", "url", "page_date", "kind", "today", "today_note", "gap", "places",
                 "places_note", "whose", "changes", "instead", "proof", "reason", "outcome", "by_date",
@@ -42,6 +43,9 @@ VERDICT_LINES = ("finding", "verdict", "checked", "what_is_wrong", "evidence", "
 MAY_BE_EMPTY = ("details", "today", "places", "changes", "evidence")
 QUOTE_LIMIT = 700   # the agents are told about 600 characters
 SHORT_QUOTE = 40    # a quote of a rule file's line is at least this long, or the whole line
+INVENTORY = "places/facts/inventory.md"   # names every place by an id, the ones that are not files too
+WHOLE_FILES = "places/facts/whole-files.json"   # the places that are files of the snapshot: id, then its files
+SHORT_DO = 20       # what a thread changes in a place is said in a sentence, at least this long
 
 
 def squash(text):
@@ -58,8 +62,8 @@ def loosen(text):
 
 
 def unmarked(line):
-    """A line without the mark that makes it an entry of a list (`- `, `* `, `3. `)."""
-    return re.sub(r"^\s*(?:[-*+]|\d+[.)])\s+", "", line)
+    """A line without the mark that makes it an entry of a list (`- `, `* `, `3. `) or a heading (`### `)."""
+    return re.sub(r"^\s*(?:[-*+]|\d+[.)]|#{1,6})\s+", "", line)
 
 
 class Snapshot:
@@ -98,6 +102,33 @@ class Snapshot:
         if not isinstance(item, str) or item not in self.items:
             return None
         return self.read(self.items[item].get("file"))
+
+    def place_ids(self):
+        """The ids the inventory gives its places: the `B6` of the heading that starts `### B6. `."""
+        return set(re.findall(r"^### ([A-Z]\d{1,2})\. ", self.read(INVENTORY) or "", re.M))
+
+    def whole_files(self):
+        """The places of the inventory that are files of this snapshot, each with its files under places/.
+
+        None when the snapshot does not say so in the form WHOLE_FILES has, when a shared rule file is not
+        in the snapshot, or when the list has no row of its own for one (a place whose only file it is):
+        the snapshot is then not whole, and a place is handed to no thread, because nothing shows that it
+        has no line to quote. The list is held complete for the shared rule files only. A place it leaves
+        out can hold a file of a project beside what is not a file, and whether a line of that file should
+        have been quoted is the second reader's to show."""
+        try:
+            doc = json.loads(self.read(WHOLE_FILES) or "")
+        except ValueError:
+            return None
+        ids = self.place_ids()
+        said = isinstance(doc, dict) and all(
+            place in ids and isinstance(files, list) and files
+            and all(isinstance(f, str) and f.startswith("places/") and self.read(f) is not None for f in files)
+            for place, files in doc.items())
+        shared = ["places/master/" + f for f in MASTER_FILES
+                  if f not in NOT_YET or self.read("places/master/" + f) is not None]
+        whole = said and all(self.read(f) is not None and [f] in doc.values() for f in shared)
+        return doc if whole else None
 
 
 class _Report:
@@ -329,6 +360,9 @@ def _change(rep, snap, who, change, outcome, done):
     action = change.get("action", "replace")
     if not _one_of(rep, who, "action", action, ACTIONS):
         return
+    if action == "by_thread":
+        _by_thread(rep, snap, who, change)
+        return
     for name in ("file", "line", "old", "route") + (() if action == "remove" else ("new",)):
         if name not in change or _empty(change[name]):
             rep.problem(who, "changes", "missing_line", f"a change lacks {name}")
@@ -369,10 +403,42 @@ def _change(rep, snap, who, change, outcome, done):
         rep.problem(who, "changes", "new_same_as_old", f"{where}: the new line is the old line")
 
 
-def _hands_to_a_thread(instead):
-    """Whether `instead` names a thread's work, and does not open by saying that nothing is done."""
-    said = squash(instead).lower()
-    return bool(re.search(r"\bthreads?\b", said)) and not re.match(r"(nothing|none|no|n/a)\b", said)
+def _by_thread(rep, snap, who, change):
+    """A change in a place that is not a file of the snapshot (a settings file, a place on the Mac, a
+    project's instructions), which a thread makes from the watch's list.
+
+    No old line can be quoted there, so the place is named by its id in the inventory and `do` says what the
+    thread changes. A place the snapshot holds as a file is refused: its change quotes the line, which keeps
+    the rule that only fix_now changes a shared rule file. A program can hold the id and that `do` is a
+    sentence; whether the sentence names the right work, or any work, is the second reader's to judge, as it
+    judges a new line. Matching its words was tried and refused real hand-overs."""
+    for name in ("place", "do", "route"):
+        if name not in change or _empty(change[name]):
+            rep.problem(who, "changes", "missing_line", f"a change by a thread lacks {name}")
+            return
+    if any(name in change for name in ("file", "line", "old", "new")):
+        rep.problem(who, "changes", "not_the_shape", "a change by a thread names a place, and no line of a file")
+        return
+    place, do, route = change["place"], change["do"], change["route"]
+    if not isinstance(do, str):
+        rep.problem(who, "changes", "not_the_shape", "what a thread changes in a place is not text")
+        return
+    files = snap.whole_files()
+    if files is None:
+        rep.problem(who, "changes", "place_unknown", f"the snapshot does not say which places are files here "
+                                                     f"({WHOLE_FILES}), so no place is handed to a thread")
+        return
+    if not isinstance(place, str) or place not in snap.place_ids():
+        rep.problem(who, "changes", "place_unknown", f"{str(place)[:20]!r} is not the id of a place in {INVENTORY}")
+        return
+    if place in files:
+        rep.problem(who, "changes", "place_is_a_file", f"{place} is a file here ({', '.join(files[place])}): a "
+                                                       f"change there quotes its line and goes by its route")
+        return
+    if route != "thread":
+        rep.problem(who, "changes", "route_wrong", f"{place}: a place that is not a file changes by the route thread")
+    if len(squash(do)) < SHORT_DO:
+        rep.problem(who, "changes", "do_too_short", f"{place}: `do` says in a sentence what a thread changes there")
 
 
 def _outcome_rules(rep, who, r):
@@ -381,9 +447,9 @@ def _outcome_rules(rep, who, r):
 
     outcome, gap, kind, changes = r["outcome"], r["gap"], r["kind"], r["changes"]
     if outcome == "fix_now":
-        if not changes and not _hands_to_a_thread(r["instead"]):
-            no("fix_now changes a line, or says in `instead` what a thread changes in a place that is not a "
-               "file here, and this record does neither")
+        if not changes:
+            no("fix_now changes a line, or hands a place that is not a file here to a thread (a change with "
+               "the action by_thread), and this record does neither")
         if gap not in ("line_wrong", "rule_not_followed"):
             no("fix_now needs a line that is wrong or a rule that is not followed")
         elif kind == "advice" and gap != "rule_not_followed":
