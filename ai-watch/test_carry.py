@@ -119,6 +119,17 @@ class Carried(Base):
         self.assertEqual((texts, report["carried"], report["held"]), ({}, [], []))
         self.assertEqual([(c["finding"], c["place"]) for c in report["for_threads"]], [("F01", "B2")])
 
+    def test_a_trial_filed_under_another_findings_name_goes_to_no_thread(self):
+        trial = dict(kind="advice", gap="rule_not_followed", outcome="try_first", changes=[t.by_thread()])
+
+        def verdict(doc):
+            doc["verdicts"][0]["should_be"] = "try_first"
+        texts, report = self.run_it(lambda r: r.update(trial), verdict)
+        self.assertEqual([(c["finding"], c["place"]) for c in report["for_threads"]], [("F01", "B2")])
+        texts, report = self.run_it(lambda r: r.update(trial), verdict, misfiled={"F01"})
+        self.assertEqual(report["for_threads"], [])
+        self.assertEqual(self.why(report), ["the record is not in the file that carries its finding's name"])
+
     def test_a_place_is_handed_to_no_thread_when_the_second_reader_calls_the_record_wrong(self):
         def wrong(doc):
             doc["verdicts"][0].update(verdict="wrong", should_be="told_to_you", what_is_wrong="Its `do` names no work.",

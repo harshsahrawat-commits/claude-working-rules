@@ -130,6 +130,10 @@ def carry(master_root, findings_doc, records, verdicts_doc, snap, checks, line_r
         changes = [c for c in record.get("changes") or [] if isinstance(c, dict)] if fid in judged["accepted"] else []
         mine = [c for c in changes if c.get("route") == "master"]
         if record.get("outcome") != "fix_now" and not mine:
+            if fid in misfiled:                   # handed over under another finding's name: nothing goes on
+                if changes:
+                    hold(record, "the record is not in the file that carries its finding's name")
+                continue
             if fid in judged["accepted"] and fid in read["accepted"] and verdicts[fid]["verdict"] == "stands":
                 threads += [dict(c, finding=fid) for c in changes]      # a trial's one line, for the project's thread
             continue

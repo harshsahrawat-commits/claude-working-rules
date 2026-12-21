@@ -81,6 +81,12 @@ class Queue(unittest.TestCase):
         self.run_on("2026-12-22", "2026-12-22T020000Z", ["01"], read=True, finished=False)
         self.assertEqual(len(daily.next_part(self.data, "2026-12-22", 1000)[1]), 1)
 
+    def test_items_whose_runs_stopped_halfway_twice_are_not_sent_a_third_time(self):
+        self.day("2026-12-22", [10])
+        self.run_on("2026-12-22", "2026-12-22T020000Z", ["01"], read=True, finished=False)
+        self.run_on("2026-12-22", "2026-12-23T020000Z", ["01"], read=True, finished=False)
+        self.assertEqual(daily.next_part(self.data, "2026-12-22", 1000), (None, [], []))
+
     def test_a_heavy_day_is_read_in_parts(self):
         self.day("2026-12-22", [600, 600, 100])
         _, items, _ = daily.next_part(self.data, "2026-12-22", 1000)
@@ -274,6 +280,19 @@ class RunPart(unittest.TestCase):
         self.assertTrue(saved["reader_read"])
         self.assertFalse(saved["finished"])
         self.assertEqual(saved["costs"], {"reader": 5, "judge": 5, "second": 5})
+
+    def test_a_judge_that_ran_out_of_time_leaves_the_run_unfinished(self):
+        sys.modules["checks"] = StubChecks()
+
+        def run_role(entry, folder, out_dir):
+            for name, doc in self.writes[entry["role"]].items() if entry["role"] == "reader" else ():
+                put(os.path.join(out_dir, "outputs", name), doc)
+            return {"end": "end_turn" if entry["role"] == "reader" else "ran_out_of_time", "cost_cents": 5}
+
+        result = daily.run_part({"part": self.part, "out": self.out, "entries": daily.read_plan(PLAN),
+                                 "carry": lambda *a: {}}, run_role)
+        self.assertTrue(result["reader_read"])
+        self.assertFalse(result["finished"])
 
     def test_the_owners_lines_carry_the_second_readers_word(self):
         self.go()

@@ -45,6 +45,7 @@ ROLE_ORDER = ("reader", "judge", "second")
 DAY_NAME = re.compile(r"\d{4}-\d{2}-\d{2}")
 LINK_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,80}")
 WAITING = "waiting_for_reader"
+TRIES = 2          # a part whose run stopped halfway this many times is not sent again: its runs said why
 KICKOFF = {
     "reader": "Today's material is in the repository at {mount}: `day/index.json` lists the items and where each "
               "one's text is. Do your work as your instructions say.",
@@ -134,13 +135,19 @@ def runs_of(day_dir):
 
 
 def items_read(day_dir):
-    """The items of a day that are done: read by a reader whose findings checks.py could read, in a run that
-    went to its end. A run stopped halfway (cancelled, out of time) leaves its items for the next run."""
-    done = set()
+    """The items of a day that are done: read by a reader whose findings checks.py could read, in a run whose
+    every session ended by itself. A run stopped halfway (cancelled, out of time, a session that could not
+    start) leaves its items for the next run, up to TRIES runs; then they are not sent again."""
+    done, tries = set(), {}
     for _, started, result in runs_of(day_dir):
-        if isinstance(result, dict) and result.get("reader_read") and result.get("finished"):
-            done.update(i for i in started.get("items", []) if isinstance(i, str))
-    return done
+        if not isinstance(result, dict) or not result.get("reader_read"):
+            continue
+        items = [i for i in started.get("items", []) if isinstance(i, str)]
+        if result.get("finished"):
+            done.update(items)
+        for i in items:
+            tries[i] = tries.get(i, 0) + 1
+    return done | {i for i, n in tries.items() if n >= TRIES}
 
 
 def waiting_links(data):
@@ -274,7 +281,8 @@ def run_part(ctx, run_role, result=None):
     result.update({"costs": {}, "ends": {}, "counts": {}, "problems": [], "reader_read": False, "finished": False})
     try:
         _run_roles(ctx, run_role, result, checks, carry, part, out, entries)
-        result["finished"] = True        # only now do the part's items count as read (items_read)
+        # Only a run whose every session ended by itself counts its items as read (items_read).
+        result["finished"] = all(end == "end_turn" for end in result["ends"].values())
     finally:
         _dump(os.path.join(out, "result.json"), result)
     return result
@@ -503,11 +511,13 @@ def main(argv=None):
     except Exception as error:      # what was read so far is kept; the stop is said in the problem report
         result.setdefault("problems", []).append(f"the run stopped ({type(error).__name__})")
         result.setdefault("costs", {}), result.setdefault("ends", {}), result.setdefault("reader_read", False)
-    if result.get("reader_read") and result.get("finished"):
+    if result.get("reader_read"):
         for name, link in links:
             if isinstance(link, dict):
+                tries = int(link.get("tries") or 0) + 1
+                state = "read" if result.get("finished") else ("given_up" if tries >= TRIES else WAITING)
                 _dump(os.path.join(args.data, "links", name, "link.json"),
-                      dict(link, state="read", read_in=os.path.relpath(home, args.data)))
+                      dict(link, state=state, tries=tries, last_run=os.path.relpath(home, args.data)))
     _dump(os.path.join(home, "result.json"), result)
     print(public_summary(result, started), flush=True)
     print(problem_report(result), flush=True)
