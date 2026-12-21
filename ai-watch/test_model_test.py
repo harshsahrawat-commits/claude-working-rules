@@ -3,8 +3,10 @@
 No test here reaches Anthropic or GitHub or spends anything. The keys below are made-up words.
 Run: python3 -m unittest ai-watch/test_model_test.py
 """
+import contextlib
 import copy
 import importlib.util
+import io
 import json
 import os
 import sys
@@ -532,7 +534,8 @@ class Round(unittest.TestCase):
 
         def held(only, folder):
             out = os.path.join(self.runs, folder)
-            mt.main(["--plan", path, "--out", out, "--reserve", "--only", only])
+            with contextlib.redirect_stdout(io.StringIO()):
+                mt.main(["--plan", path, "--out", out, "--reserve", "--only", only])
             with open(os.path.join(out, "started.json"), encoding="utf-8") as f:
                 return [s["name"] for s in json.load(f)["sessions"]]
 
@@ -546,7 +549,8 @@ class Round(unittest.TestCase):
         with open(path, "w", encoding="utf-8") as f:
             json.dump(plan(), f)
         out = os.path.join(self.runs, "now")
-        self.assertEqual(mt.main(["--plan", path, "--out", out, "--reserve"]), 0)
+        with contextlib.redirect_stdout(io.StringIO()):     # the line for the job's log is not part of a test's
+            self.assertEqual(mt.main(["--plan", path, "--out", out, "--reserve"]), 0)
         self.assertEqual(mt.spent_before(self.runs), 100)
         with self.assertRaises(SystemExit) as stopped:      # the lock file is not there: no agent can be named
             mt.main(["--plan", path, "--out", out, "--lock", os.path.join(self.tmp.name, "no-lock.json"),
