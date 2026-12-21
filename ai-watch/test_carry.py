@@ -107,6 +107,28 @@ class Carried(Base):
                          [("F01", "places/projects/app/CLAUDE.md", 1)])
         self.assertFalse(os.path.exists(os.path.join(self.master, "projects")))
 
+    def test_a_place_handed_to_a_thread_is_listed_for_the_thread_with_what_to_change_there(self):
+        texts, report = self.run_it(lambda r: r["changes"].append(t.by_thread()))
+        self.assertEqual(list(texts), ["working-rules.md"])
+        self.assertEqual(report["for_threads"],
+                         [{"finding": "F01", "action": "by_thread", "place": "B2", "do": t.by_thread()["do"]}])
+
+    def test_a_fix_that_only_hands_a_place_to_a_thread_writes_nothing_and_is_listed(self):
+        only = dict(kind="advice", gap="rule_not_followed", changes=[t.by_thread()])
+        texts, report = self.run_it(lambda r: r.update(only))
+        self.assertEqual((texts, report["carried"], report["held"]), ({}, [], []))
+        self.assertEqual([(c["finding"], c["place"]) for c in report["for_threads"]], [("F01", "B2")])
+
+    def test_a_place_is_handed_to_no_thread_when_the_second_reader_calls_the_record_wrong(self):
+        def wrong(doc):
+            doc["verdicts"][0].update(verdict="wrong", should_be="told_to_you", what_is_wrong="Its `do` names no work.",
+                                      evidence=[{"file": "places/facts/inventory.md", "line": 11,
+                                                 "words": "### B2. The app"}])
+        only = dict(kind="advice", gap="rule_not_followed", changes=[t.by_thread()])
+        texts, report = self.run_it(lambda r: r.update(only), verdicts=wrong)
+        self.assertEqual((texts, report["carried"], report["for_threads"]), ({}, [], []))
+        self.assertEqual(self.why(report), ["the second reader called the record wrong"])
+
 
 class Held(Base):
     def nothing(self, texts, report, reason):

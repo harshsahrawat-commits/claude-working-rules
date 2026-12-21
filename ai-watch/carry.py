@@ -15,7 +15,8 @@ A change is carried only when every one of these is true:
 
 A record is carried whole or not at all, so that two places never say different things halfway. What is not
 carried is listed with its reason for the owner's morning message, and a change by the route `thread` is
-listed for a thread of the owner's project. This program writes nothing but the shared rule files it names.
+listed for a thread of the owner's project: a line of a file outside the shared rule files, or a place that
+is not a file with what to change there. This program writes nothing but the shared rule files it names.
 
   python3 ai-watch/carry.py --master . --snapshot <folder with day/ and places/> --findings findings.json \\
       --records <folder of record-*.json> --verdicts verdicts.json --report carried.json [--write]
@@ -200,9 +201,17 @@ def carry(master_root, findings_doc, records, verdicts_doc, snap, checks, line_r
                             "url": record.get("url", ""), "line_for_owner": str(record.get("line_for_owner", ""))[:400]})
     texts = {name: "\n".join(_apply(files[name], changes)) for name, changes in sorted(by_file.items())}
     report = {"carried": carried, "held": held,
-              "for_threads": [{k: c.get(k) for k in ("finding", "file", "line", "action", "old", "new")} for c in threads],
+              "for_threads": [_for_a_thread(c) for c in threads],
               "refused": {"findings": found["refused"], "records": judged["refused"], "verdicts": read["refused"]}}
     return texts, report
+
+
+def _for_a_thread(change):
+    """What a thread of the owner's project is given: a line of a file to change, or a place that is not a
+    file with what to change there (the action by_thread)."""
+    names = ("finding", "action", "place", "do") if change.get("action") == "by_thread" \
+        else ("finding", "file", "line", "action", "old", "new")
+    return {k: change.get(k) for k in names}
 
 
 def write(master_root, texts):
