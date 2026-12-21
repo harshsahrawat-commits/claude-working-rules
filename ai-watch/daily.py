@@ -153,7 +153,10 @@ def history(data):
             keys.update({f"L{n:02d}": ("link", name) for n, name in enumerate(started.get("links", []), 1)
                          if isinstance(name, str)})
             covered = result.get("covered")
-            covered = set(keys) if not isinstance(covered, list) else {c for c in covered if c in keys}
+            if not result.get("reader_read"):        # no findings file: nothing was read, the run is a try only
+                covered = set()
+            else:
+                covered = set(keys) if not isinstance(covered, list) else {c for c in covered if c in keys}
             for number, key in keys.items():
                 if result.get("ran_to_end") and number in covered:
                     done.add(key)
@@ -318,7 +321,8 @@ def run_part(ctx, run_role, result=None):
     part, out, entries = ctx["part"], ctx["out"], {e["role"]: e for e in ctx["entries"]}
     if result is None:
         result = {}
-    result.update({"costs": {}, "ends": {}, "counts": {}, "problems": [], "reader_read": False, "ran_to_end": False})
+    result.update({"costs": {}, "ends": {}, "counts": {}, "problems": [], "reader_read": False, "ran_to_end": False,
+                   "covered": []})
     try:
         _run_roles(ctx, run_role, result, checks, carry, part, out, entries)
         # The run went through its steps: the items its reader wrote about are read (history). A session that ended early is in

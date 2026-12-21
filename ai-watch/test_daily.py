@@ -131,6 +131,14 @@ class Queue(unittest.TestCase):
             self.run_on("2026-12-22", stamp, ["01"], read=False, finished=False, ends={"reader": "starting"})
         self.assertEqual(daily.next_part(self.data, "2026-12-22", 1000), (None, [], []))
 
+    def test_a_reader_that_wrote_nothing_reads_nothing_even_when_its_run_went_to_the_end(self):
+        self.day("2026-12-22", [10])
+        self.link("opus", 10)
+        self.run_on("2026-12-22", "2026-12-22T020000Z", ["01"], read=False, finished=True,
+                    ends={"reader": "lost_contact"}, links=["2026-12-21/opus"])
+        day, items, links = daily.next_part(self.data, "2026-12-22", 1000)
+        self.assertEqual((len(items), len(links)), (1, 1))
+
     def test_what_is_given_up_is_told_once_and_the_link_is_marked(self):
         self.link("opus", 10)
         for stamp in ("2026-12-22T020000Z", "2026-12-23T020000Z"):
