@@ -548,6 +548,88 @@ class Days(unittest.TestCase):
         self.assertIn("They need 4.1 or later.", text)
         self.assertEqual(self.day()["items"], [])
 
+    def test_a_changelog_entry_whose_label_is_missing_for_a_day_is_not_sent_again_when_the_label_is_back(self):
+        # Many entries share a label, so the line that shows the label on an entry's page is known text.
+        self.entries["pins"] = entry_page("Pin a session", "Dec 7, 2026", ["product=the-tool"], ["Pins keep a session."])
+        self.put_site()
+        self.day()                                                # kept under one of the owner's labels: it is old
+        with_label = self.entries["lock-effort"]
+        self.entries["lock-effort"] = entry_page("Lock the effort level", "Dec 8, 2026", [], ["Admins can lock it."])
+        self.put_site()
+        self.assertEqual(self.day()["items"], [])                 # the site shows no label on it for one morning
+        self.entries["lock-effort"] = with_label
+        self.put_site()
+        self.assertEqual(self.day()["items"], [])
+        self.entries["lock-effort"] = entry_page("Lock the effort level", "Dec 8, 2026", ["product=the-tool"],
+                                                 ["Admins can lock it.", "Owners can lock it too."])
+        self.put_site()
+        index = self.day()                                        # and it is still compared like any entry
+        self.assertEqual([(i["url"], i["change"]) for i in index["items"]], [(SITE + "changelog/lock-effort", "changed page")])
+        self.assertNotIn("Admins can lock it.", self.item(index))
+
+    def test_a_changelog_entry_whose_label_comes_back_is_never_sent_whole_again(self):
+        self.day()                                                # here no other entry carries its label
+        with_label = self.entries["lock-effort"]
+        self.entries["lock-effort"] = entry_page("Lock the effort level", "Dec 8, 2026", [], ["Admins can lock it."])
+        self.put_site()
+        self.assertEqual(self.day()["items"], [])
+        self.entries["lock-effort"] = with_label
+        self.put_site()
+        index = self.day()                                        # the label's own line is new text; the entry is not
+        self.assertEqual([i["change"] for i in index["items"]], ["changed page"])
+        self.assertNotIn("Admins can lock it.", self.item(index))
+
+    def test_a_changelog_entry_that_was_sent_is_not_sent_again_when_its_label_is_taken_off_and_put_back(self):
+        self.entries["pins"] = entry_page("Pin a session", "Dec 7, 2026", ["product=the-tool", "account=team"], ["Pins keep a session."])
+        self.put_site()
+        self.day()
+        self.entries["goals"] = entry_page("Set a goal", "Dec 22, 2026", ["product=the-tool", "account=team"], ["Run the goal command."])
+        self.put_site()
+        self.assertEqual([i["change"] for i in self.day()["items"]], ["new page"])
+        self.entries["goals"] = entry_page("Set a goal", "Dec 22, 2026", ["account=team"], ["Run the goal command."])
+        self.put_site()
+        self.assertEqual(self.day()["items"], [])
+        self.entries["goals"] = entry_page("Set a goal", "Dec 22, 2026", ["product=the-tool", "account=team"], ["Run the goal command."])
+        self.put_site()
+        self.assertEqual(self.day()["items"], [])
+
+    def test_a_page_not_opened_on_its_links_first_run_is_still_waited_for_after_a_day_it_was_not_listed(self):
+        self.resources["resources/guide-two"] = resource_page("Guide two", ["An old page.", "It was there all along."])
+        self.put_site()
+        late = self.site.pop(SITE + "resources/guide-two")        # listed, and not opened on the first run
+        self.day()
+        del self.resources["resources/guide-two"]
+        self.put_site()
+        self.assertEqual(self.day()["items"], [])                 # one morning the link does not list it
+        self.resources["resources/guide-two"] = late
+        self.put_site()
+        index = self.day()                                        # listed again, and it opens: old, so kept and not sent
+        self.assertEqual(index["items"], [])
+        self.assertIn("It was there all along.", collect.read_pages(self.pages, "S8")[SITE + "resources/guide-two"]["text"])
+
+    def test_a_page_that_was_empty_on_its_links_first_run_is_sent_when_it_is_written(self):
+        self.resources["resources/coming"] = "<html><body><main></main></body></html>"
+        self.put_site()
+        first = self.day()                                        # it opened, and it said nothing yet
+        self.assertEqual((first["links"]["S8"]["pages_read"], first["links"]["S8"]["not_read"]), (1, 1))
+        self.assertEqual(self.day()["items"], [])
+        self.resources["resources/coming"] = resource_page("A new guide", ["This guide was written after the first run.", "It says something new."])
+        self.put_site()
+        index = self.day()
+        self.assertEqual([(i["url"], i["change"]) for i in index["items"]], [(SITE + "resources/coming", "new page")])
+        self.assertIn("It says something new.", self.item(index))
+
+    def test_a_page_not_opened_on_the_first_run_that_then_opens_empty_is_sent_when_it_is_written(self):
+        self.resources["resources/coming"] = "<html><body><main></main></body></html>"
+        self.put_site()
+        empty = self.site.pop(SITE + "resources/coming")          # listed, and not opened on the first run
+        self.day()
+        self.site[SITE + "resources/coming"] = empty
+        self.assertEqual(self.day()["items"], [])                 # now it opens, and it says nothing: nothing old is hidden
+        self.resources["resources/coming"] = resource_page("A new guide", ["This guide was written later."])
+        self.put_site()
+        self.assertEqual([i["change"] for i in self.day()["items"]], ["new page"])
+
     def test_the_public_lines_hold_counts_and_no_address_and_no_words_of_a_page(self):
         self.day()
         self.docs["goals"] = ("Goals", "A goal says when the work is done.")
@@ -653,19 +735,30 @@ class _Answer:
 
 
 class Fetch(unittest.TestCase):
-    """`urlopen` is replaced, so no test opens a real address."""
+    """The opener is replaced, so no test opens a real address. `hops` are the addresses a site sends the
+    request on to, in order; each is put to the collector's own rule for a hop, as the real opener does."""
 
     def setUp(self):
-        self.asked, self.ends_at, self.length, self.breaks = [], None, None, 0
-        real = collect.urllib.request.urlopen
+        self.asked, self.ends_at, self.length, self.breaks, self.hops = [], None, None, 0, []
+        real, test = collect.urllib.request.build_opener, self
 
-        def fake(request, timeout=None):
-            self.asked.append(request.full_url)
-            self.breaks -= 1
-            return _Answer(self.ends_at or request.full_url, b"x" * 500, length=self.length, breaks=self.breaks >= 0)
+        class Opener:
+            def __init__(self, *handlers):
+                self.handlers = handlers
 
-        collect.urllib.request.urlopen = fake
-        self.addCleanup(setattr, collect.urllib.request, "urlopen", real)
+            def open(self, request, timeout=None):
+                test.asked.append(request.full_url)
+                at = request
+                for hop in test.hops:
+                    for handler in self.handlers:
+                        at = handler.redirect_request(at, None, 302, "Found", {}, hop)
+                    if at is None:
+                        raise collect.urllib.error.HTTPError(request.full_url, 302, "Found", {}, None)
+                test.breaks -= 1
+                return _Answer(test.ends_at or at.full_url, b"x" * 500, length=test.length, breaks=test.breaks >= 0)
+
+        collect.urllib.request.build_opener = Opener
+        self.addCleanup(setattr, collect.urllib.request, "build_opener", real)
 
     def test_a_page_from_a_site_named_is_fetched(self):
         self.assertEqual(collect.fetch("https://docs.example.com/docs/all.txt", 1000, {"docs.example.com"}), b"x" * 500)
@@ -704,6 +797,19 @@ class Fetch(unittest.TestCase):
         self.assertEqual(len(self.asked), 3)
         self.length = 500
         self.assertEqual(collect.fetch("https://docs.example.com/docs/all.txt", 1000, {"docs.example.com"}), b"x" * 500)
+
+    def test_an_answer_that_passed_through_plain_http_on_its_way_is_refused(self):
+        self.hops = ["http://docs.example.com/docs/b", "https://docs.example.com/docs/c"]
+        self.assertIsNone(collect.fetch("https://docs.example.com/docs/all.txt", 1000, {"docs.example.com"}))
+        self.assertEqual(len(self.asked), 1)                      # a refused hop is not asked for again
+
+    def test_an_answer_that_passed_through_another_site_on_its_way_is_refused(self):
+        self.hops = ["https://elsewhere.example.org/landing", "https://docs.example.com/docs/c"]
+        self.assertIsNone(collect.fetch("https://docs.example.com/docs/all.txt", 1000, {"docs.example.com"}))
+
+    def test_an_answer_sent_on_within_the_sites_named_over_https_is_taken(self):
+        self.hops = ["https://docs.example.com/docs/b", "https://site.example.com/c"]
+        self.assertEqual(collect.fetch("https://docs.example.com/docs/all.txt", 1000, {"docs.example.com", "site.example.com"}), b"x" * 500)
 
 if __name__ == "__main__":
     unittest.main()
