@@ -137,7 +137,8 @@ class TheList(Base):
         well = {"checked": "2026-12-22", "rules_updated": True, "rule_file": "one line"}
         for bad, words in ((dict(well, checked="2026-12-10"), "has not reported since"),
                            (dict(well, rules_updated=False), "could not fetch"),
-                           (dict(well, rule_file="own text"), "does not just load local.md")):
+                           (dict(well, rule_file="own text"), "does not just load local.md"),
+                           (dict(well, rule_file="put back"), "does not just load local.md")):
             self.put("places-kept/facts/mac-today.json", bad)
             self.main()
             self.main()

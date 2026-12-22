@@ -132,7 +132,7 @@ def _mac_quiet(items, mac, today):
         why = f"Your Mac has not reported since {mac['checked']}, so it may be working with old rules."
     elif not mac.get("rules_updated", True):
         why = "Your Mac could not fetch the latest rules from GitHub, so it may be working with old ones."
-    elif mac.get("rule_file") not in ("one line", "put back"):
+    elif mac.get("rule_file") != "one line":
         why = "The rule file on your Mac does not just load local.md, so a rule change may not reach it."
     there = next((i for i in items if not i["closed"] and i["id"].startswith("mac-helper/")), None)
     if there and not why:
