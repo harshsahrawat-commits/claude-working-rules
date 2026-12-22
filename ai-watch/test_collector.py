@@ -454,6 +454,32 @@ class Days(unittest.TestCase):
         self.assertEqual(sum("60 seconds" in t.split(collect.NOW)[-1] and collect.BEFORE in t for t in texts), 1)
         self.assertFalse([t for t in texts if collect.REMOVED in t])
 
+    ROWS = "| Plan | Time | Price |\n| --- | --- | --- |\n| Pro | {} | $20 |"
+
+    def test_a_row_taken_off_a_page_is_reported_beside_an_edit_another_page_already_told(self):
+        self.docs["hooks"] = ("Hooks", "Plans.\n\n" + self.ROWS.format("5 hours"))
+        self.docs["review"] = ("Review", "The plans in full, with their prices.\n\n" + self.ROWS.format("5 hours") + "\n| Team | 7 hours | $30 |")
+        self.put_docs()
+        self.day()
+        self.docs["hooks"] = ("Hooks", "Plans.\n\n" + self.ROWS.format("6 hours"))
+        self.docs["review"] = ("Review", "The plans in full, with their prices.\n\n" + self.ROWS.format("6 hours"))
+        self.put_docs()
+        index = self.day()
+        texts = "".join(self.item(index, n).split(collect.REMOVED)[-1] for n in range(len(index["items"])) if collect.REMOVED in self.item(index, n))
+        self.assertIn("| Team | 7 hours | $30 |", texts)
+        self.assertNotIn("| Pro | 5 hours", texts)
+
+    def test_a_page_that_takes_over_wording_another_page_long_had_is_sent_with_its_old_wording(self):
+        for name, time in (("hooks", "10 minutes"), ("review", "60 seconds")):
+            title, body = self.docs[name]
+            self.docs[name] = (title, body + f"\n\nHooks time out after {time} by default.")
+        self.put_docs()
+        self.day()
+        self.change("hooks", "10 minutes", "60 seconds")
+        text = self.item(self.day())
+        self.assertIn(collect.BEFORE + "\nHooks time out after 10 minutes by default.", text)
+        self.assertIn(collect.NOW + "\nHooks time out after 60 seconds by default.", text)
+
     def test_a_short_line_taken_out_of_a_changelog_entry_is_reported(self):
         def entry(lines):
             return entry_page("Lock the effort level", "Dec 8, 2026", ["product=the-tool"],

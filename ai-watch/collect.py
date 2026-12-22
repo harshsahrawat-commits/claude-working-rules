@@ -670,13 +670,14 @@ def cut(text, other):
     return "\n".join(out + (["[...]"] if show and last != len(lines) - 1 else []))
 
 
-def hunks_of(old_page, page, url, fresh, standing, gone, titles, edits):
+def hunks_of(old_page, page, url, fresh, standing, gone, titles, edits, sent):
     """What changed on a page, place by place: a list of {before, now, removed, above, below, heading}.
 
     `fresh` holds the numbers of today's blocks that are new to the watch, `standing` the fingerprints of all
     that stands on a page today, and `gone` those already sent as removed. Text that left this page and stands
     on another one was moved, not taken back. `edits` holds the lines changed inside code samples this day already
-    sends, old beside new: a new model name in the same line of a hundred samples is said once."""
+    sends, old beside new: a new model name in the same line of a hundred samples is said once. `sent` holds
+    the fingerprints of what this day already sends."""
     was = [b for b in blocks_of(old_page["text"])]
     skip = listing_lines(was, old_page["title"], titles)
     was = [(n, b, print_of(b, url)) for n, b in enumerate(was) if b["kind"] != "heading"]
@@ -687,17 +688,28 @@ def hunks_of(old_page, page, url, fresh, standing, gone, titles, edits):
     for step, i1, i2, j1, j2 in steps:
         if step == "equal":
             continue
-        new = [b for n, b, _ in now[j1:j2] if n in fresh]
+        new = [(n, b) for n, b, _ in now[j1:j2] if n in fresh]
         left = [(b, mark) for n, b, mark in was[i1:i2]
                 if mark not in standing and n not in skip and without_targets(b["text"]) not in plain
                 and not is_labels(b["text"], old_page.get("labels"))]
-        # An old paragraph whose new wording the watch has already seen, on another page or today, was edited, not
-        # taken away: it is neither sent again nor called removed.
-        told = [b for n, b, mark in now[j1:j2] if n not in fresh and mark not in had]
+        # New wording that another page already carries hides neither what this page said before nor what it really
+        # took away: it stands for the one old paragraph closest to it. When this day already sends that wording,
+        # the old paragraph was edited the same way and nothing more is said; otherwise the two are sent together.
+        for n, block, mark in now[j1:j2]:
+            if n in fresh or mark in had:
+                continue
+            like = [alike(o["text"], block["text"]) if o["kind"] == block["kind"] else 0.0 for o, _ in left]
+            best = max(range(len(left)), key=lambda o: like[o], default=None)
+            if best is None or like[best] < ALIKE or any(
+                    b["kind"] == left[best][0]["kind"] and alike(left[best][0]["text"], b["text"]) > like[best] for _, b in new):
+                continue
+            if mark in sent:
+                left.pop(best)
+            else:
+                sent.add(mark)
+                new.append((n, block))
+        new = [b for _, b in sorted(new, key=lambda x: x[0])]
         close = [[alike(o["text"], b["text"]) if o["kind"] == b["kind"] else 0.0 for b in new] for o, _ in left]
-        keep = [n for n, (o, _) in enumerate(left) if max(close[n], default=0.0) >= ALIKE
-                or not any(o["kind"] == b["kind"] and alike(o["text"], b["text"]) >= ALIKE for b in told)]
-        left, close = [left[n] for n in keep], [close[n] for n in keep]
         before, removed, shown, said = [], [], [], set()
         for n, block in enumerate(new):
             best = max(range(len(left)), key=lambda o: close[o][n], default=None)
@@ -785,7 +797,7 @@ def compare(kept, today, known, sent, elsewhere=frozenset(), titles=frozenset(),
             fresh.append((n, block))
         sent.update(seen_here)
         if old is not None:
-            places = hunks_of(old, page, url, {n for n, _ in fresh}, standing, gone, titles, edits)
+            places = hunks_of(old, page, url, {n for n, _ in fresh}, standing, gone, titles, edits, sent)
             if places:
                 size = sum(len(b["text"]) for p in places for b in p["before"] + p["now"] + p["removed"])
                 out.append((url, "changed page", places, size))

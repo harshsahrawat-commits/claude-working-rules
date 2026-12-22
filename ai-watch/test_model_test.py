@@ -12,6 +12,7 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -341,6 +342,28 @@ class Run(unittest.TestCase):
         client = StandIn([("idle", [idle("end_turn")])])
         r = self.ask_again(client, lambda folder: None)
         self.assertEqual((client.sent, r["asked_again"], r["end"]), ([], False, "end_turn"))
+
+    def test_a_list_of_events_that_lacks_the_correction_is_not_kept_as_the_whole_list(self):
+        first, second = dict(idle("end_turn"), id="one"), dict(idle("end_turn"), id="two")
+        real = mt._events
+        for words, whole in (("Once more.", False), (None, True)):
+            def go(last):
+                """The run with every list from number `last` on failing; returns how many lists were asked for."""
+                calls = []
+
+                def events(*args):
+                    calls.append(1)
+                    if len(calls) >= last:
+                        raise RuntimeError("the list could not be fetched")
+                    return real(*args)
+                polls = [("idle", [first]), ("idle", [first, second])] if words else [("idle", [first])]
+                with mock.patch.object(mt, "_events", events):
+                    result = self.ask_again(StandIn(polls), lambda folder: words)
+                self.assertEqual(result["asked_again"], bool(words))
+                return len(calls)
+            go(go(10 ** 6))
+            with open(os.path.join(self.out, "events.jsonl"), encoding="utf-8") as f:
+                self.assertEqual(bool(f.read()), whole, words)
 
     def test_a_session_stopped_by_its_cap_is_not_asked_again(self):
         client = StandIn([("idle", [idle("budget_reached")])])

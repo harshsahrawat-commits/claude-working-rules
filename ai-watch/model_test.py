@@ -352,7 +352,9 @@ def run_session(client, entry, request, out_dir, secrets=(), sleep=time.sleep, n
     stopped = session.get("status") in ("idle", "terminated")
     active = (session.get("stats") or {}).get("active_seconds")
     requests, by_tokens = cents_from_tokens(events, entry["model"], active)
-    if listed_events or not os.path.exists(os.path.join(out_dir, "events.jsonl")):   # an earlier list is not lost
+    # An earlier list is kept when this one could not be fetched, unless the session went on after it: a list that
+    # lacks the last part would say that a page opened there never was.
+    if listed_events or asked_again or not os.path.exists(os.path.join(out_dir, "events.jsonl")):
         _write(os.path.join(out_dir, "events.jsonl"),
                "".join(json.dumps(e, ensure_ascii=False) + "\n" for e in events), secrets)
     _write(os.path.join(out_dir, "session-raw.json"), json.dumps(session, indent=1, ensure_ascii=False), secrets)

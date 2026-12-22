@@ -217,9 +217,12 @@ def main(argv=None):
     for name in ("checks", "second_reading"):
         daily._module(name)
     today = datetime.datetime.now(datetime.timezone.utc).date().isoformat()
-    memory = {}
+    memory, no_memory = {}, None
     if any(arm.get("memory") for arm in arms):       # made once, before the arms start side by side, and of this trial alone
-        memory, _ = daily._module("remember").prepare(client, args.inputs, f" (trial {plan['trial']})")
+        try:
+            memory, _ = daily._module("remember").prepare(client, args.inputs, f" (trial {plan['trial']})")
+        except (Exception, SystemExit) as error:     # it stops only the arms that need it, and they spend nothing
+            no_memory = error
 
     def one(arm):
         out = os.path.join(args.out, arm["name"])
@@ -229,6 +232,8 @@ def main(argv=None):
             for folder in ("day", "places"):
                 shutil.copytree(os.path.join(args.inputs, folder), os.path.join(part, folder))
             entries = entries_of(arm, args.inputs)
+            if arm.get("memory") and no_memory is not None:
+                raise RuntimeError("the memory stores could not be written") from no_memory
             if arm.get("memory"):                    # what the trial's own answers/ and days/ say, in stores of its own
                 for e in entries:
                     e["memory"] = memory.get(e["role"], [])
@@ -241,7 +246,8 @@ def main(argv=None):
                 run_chain(arm, entries, part, out, args.master, today, named)
         except (Exception, SystemExit) as error:     # one arm that breaks never stops the others or loses their count
             daily._dump(os.path.join(out, "stopped.json"), {"error": repr(error)})
-            report = {"costs": {}, "ends": {r: "stopped" for r in arm["roles"]}, "end": "stopped", "problems":
+            started = not (arm.get("memory") and no_memory is not None)
+            report = {"costs": {}, "ends": {r: "stopped" for r in arm["roles"]} if started else {}, "end": "stopped", "problems":
                       [f"the arm stopped ({type(error).__name__})"], "said": "stopped"}
         daily._dump(os.path.join(out, "report.json"), report)
         line = summary_of(arm, report)
