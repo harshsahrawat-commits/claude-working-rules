@@ -42,7 +42,8 @@ ONLY_FOR = {"by_date": "do_by_a_date", "look_again_on": "look_again_later", "set
 VERDICT_LINES = ("finding", "verdict", "checked", "what_is_wrong", "evidence", "should_be")
 MAY_BE_EMPTY = ("details", "today", "places", "changes", "evidence")
 QUOTE_LIMIT = 700   # the agents are told about 600 characters
-SHORT_QUOTE = 40    # a quote of a rule file's line is at least this long, or the whole line
+SHORT_QUOTE = 30    # a quote is at least this long, or the whole line. The agents are asked for 40; a rule's bold title is
+                    # often 33 to 39, and a trial of 22 December 2026 refused seven right verdicts over such a title
 INVENTORY = "places/facts/inventory.md"   # names every place by an id, the ones that are not files too
 WHOLE_FILES = "places/facts/whole-files.json"   # the places that are files of the snapshot: id, then its files
 SHORT_DO = 20       # what a thread changes in a place is said in a sentence, at least this long

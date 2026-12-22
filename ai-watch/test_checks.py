@@ -758,12 +758,19 @@ class Verdicts(Base):
         r = self.verdicts(lambda d: d["verdicts"][1].update(evidence=[ev]))
         self.assertEqual(self.codes(r), ["missing_line"])
 
-    def test_a_quote_from_a_page_as_evidence_is_a_whole_line_or_at_least_40_characters(self):
+    def test_a_quote_from_a_page_as_evidence_is_a_whole_line_or_at_least_30_characters(self):
         r = self.verdicts(lambda d: d["verdicts"][1]["evidence"][0].update(words="every plan"))
         self.assertEqual(self.codes(r), ["quote_too_short"])
         long = "From March 1, 2027, `tool check` needs version 3.2"
         r = self.verdicts(lambda d: d["verdicts"][1].update(evidence=[{"file": "day/items/01-tool.md", "words": long}]))
         self.assertEqual(r["problems"], [])
+
+    def test_a_rules_bold_title_of_33_characters_is_quote_enough(self):
+        # A trial of 22 December 2026 refused right verdicts over titles such as "**Effort never goes above high.**".
+        for words, codes in (("From March 1, 2027, `tool check` ", []), ("From March 1, 2027, `tool", ["quote_too_short"])):
+            r = self.verdicts(lambda d: d["verdicts"][1].update(
+                evidence=[{"file": "day/items/01-tool.md", "words": words.strip()}]))
+            self.assertEqual(self.codes(r), codes, words)
 
     def test_a_whole_entry_of_a_list_on_a_page_may_be_quoted_without_its_mark(self):
         def quote(words):
