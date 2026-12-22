@@ -44,6 +44,13 @@ class TheRuleFile(unittest.TestCase):
         self.assertEqual(self.read(self.path + ".before-local-md"), OLD)
         self.assertEqual(helper.one_line(self.home), "one line")
 
+    def test_the_old_file_copied_back_by_the_owner_stays(self):
+        self.put(self.path, OLD)
+        helper.one_line(self.home)
+        self.put(self.path, OLD)
+        self.assertEqual(helper.one_line(self.home), "put back")
+        self.assertEqual(self.read(self.path), OLD)
+
     def test_a_file_with_any_other_text_is_left_alone(self):
         self.put(self.path, OLD + "- **A rule the owner added.**\n")
         self.assertEqual(helper.one_line(self.home), "own text")

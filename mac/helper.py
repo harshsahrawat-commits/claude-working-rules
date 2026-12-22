@@ -29,7 +29,7 @@ PLAIN = re.compile(r"[\w.\-\[\]]{1,60}")
 
 
 def one_line(home):
-    """Make ~/.claude/CLAUDE.md the one line. Returns what was found: one line, switched, or own text."""
+    """Make ~/.claude/CLAUDE.md the one line. Returns what was found: one line, switched, own text or put back."""
     path = os.path.join(home, ".claude", "CLAUDE.md")
     rules = os.path.join(home, ".claude-master-copy", "local.md")     # the file the line names, wherever this runs
     if not os.path.isfile(rules) or not os.path.getsize(rules):       # missing or empty, it would load no rules
@@ -43,7 +43,9 @@ def one_line(home):
         if text.strip() and hashlib.sha256(text).hexdigest() != CARRIED:
             return "own text"
         kept = path + ".before-local-md"
-        if text.strip() and not os.path.exists(kept):
+        if text.strip() and os.path.exists(kept):
+            return "put back"                    # switched once, and the owner copied the old file back: it stays
+        if text.strip():
             shutil.copyfile(path, kept)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w", encoding="utf-8") as f:   # written in place, so a link to the file stays a link
