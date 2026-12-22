@@ -31,8 +31,9 @@ PLAIN = re.compile(r"[\w.\-\[\]]{1,60}")
 def one_line(home, master):
     """Make ~/.claude/CLAUDE.md the one line. Returns what was found: one line, switched, or own text."""
     path = os.path.join(home, ".claude", "CLAUDE.md")
-    if not os.path.isfile(os.path.join(master, "local.md")):
-        return "no local.md"                     # never point the Mac at a file that is not there
+    rules = os.path.join(master, "local.md")     # a missing or empty file would load no rules, without a word
+    if not os.path.isfile(rules) or not os.path.getsize(rules):
+        return "no local.md"
     text = None
     if os.path.exists(path):
         with open(path, "rb") as f:
@@ -106,8 +107,8 @@ def desktop(places=("/Applications/Claude.app", "~/Applications/Claude.app")):
     return ""
 
 
-def facts(home, master, rule_file, today):
-    return {"checked": today, "claude_code": claude_code(home), "claude_desktop": desktop(),
+def facts(home, master, rule_file, today, updated=True):
+    return {"checked": today, "rules_updated": updated, "claude_code": claude_code(home), "claude_desktop": desktop(),
             "settings": settings(home), "rule_file": rule_file,
             "rules_from_commit": (_run("git", "-C", master, "rev-parse", "HEAD") or "").strip()}
 
@@ -133,14 +134,15 @@ def send(new):
     return "the facts are sent" if _run(*command) is not None else "the facts could not be sent"
 
 
-def main():
+def main(argv=None):
+    updated = (sys.argv[1:] if argv is None else argv) == ["--updated", "yes"]   # said by mac/copy.sh
     home = os.path.expanduser("~")
     master = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     rule_file = one_line(home, master)
     now = datetime.datetime.now()
-    sent = send(facts(home, master, "one line" if rule_file == "switched" else rule_file, now.date().isoformat()))
-    print(f"{now:%Y-%m-%d %H:%M} rule file: {rule_file}; {sent}.")
-    return 1 if "could not" in sent or rule_file in ("own text", "no local.md") else 0
+    sent = send(facts(home, master, "one line" if rule_file == "switched" else rule_file, now.date().isoformat(), updated))
+    print(f"{now:%Y-%m-%d %H:%M} rule file: {rule_file}; {'' if updated else 'the master could not be updated; '}{sent}.")
+    return 1 if not updated or "could not" in sent or rule_file in ("own text", "no local.md") else 0
 
 
 if __name__ == "__main__":

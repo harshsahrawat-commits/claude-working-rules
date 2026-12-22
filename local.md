@@ -8,7 +8,7 @@
 ## This Mac
 
 - **A repository without `docs/working-rules.md` is not set up yet.** Before its first pull request, run the skill `project-setup` (if it is not listed, follow `project-setup.md` in the master instead), and say so in one line. Until then the shared rules are the master's `working-rules.md` (github.com/harshsahrawat-commits/claude-working-rules): read it.
-- **One heavy job at a time.** A light job just runs. Only a heavy one (the full checks or a full build beside Docker, a large data load) looks at free memory first and waits while macOS reports memory pressure (the owner, 22 December 2026, in place of keeping 15 to 20 percent free, because nearly everything now runs in the cloud).
+- **One heavy job at a time.** A light job just runs. Only a heavy one (the full checks or a full build beside Docker, a large data load) looks at free memory first and waits while macOS reports memory pressure (the owner, 22 December 2026, because nearly everything now runs in the cloud).
 - **Docker:** you may start Docker Desktop with `open -a Docker` from the home folder. Never start it from a worktree. To quit it, the owner presses Quit; never "Reset to factory defaults".
 - **Never edit shell profiles** (`~/.zshrc`, `~/.zprofile`). The owner adds keys and exports themselves.
 - **When auto mode refuses a step, or asks about one you cannot approve** (a secret search, a change to a shared setting, an edit to a CLAUDE.md), write the exact Terminal line for the owner to paste, one line per step.

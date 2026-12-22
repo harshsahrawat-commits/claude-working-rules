@@ -1,6 +1,8 @@
 """The Mac helper's checks, each named by what must be true. Run: python3 -m unittest mac/test_helper.py"""
 import base64
+import contextlib
 import hashlib
+import io
 import json
 import os
 import sys
@@ -51,6 +53,8 @@ class TheRuleFile(unittest.TestCase):
         os.remove(os.path.join(self.master, "local.md"))
         self.put(self.path, OLD)
         self.assertEqual(helper.one_line(self.home, self.master), "no local.md")
+        self.put(os.path.join(self.master, "local.md"), "")
+        self.assertEqual(helper.one_line(self.home, self.master), "no local.md")
         self.assertEqual(self.read(self.path), OLD)
 
     def test_a_missing_rule_file_gets_the_one_line(self):
@@ -66,6 +70,19 @@ class TheRuleFile(unittest.TestCase):
     def test_a_broken_settings_file_gives_no_settings(self):
         self.put(os.path.join(self.home, ".claude", "settings.json"), "{")
         self.assertEqual(helper.settings(self.home), {})
+
+
+class TheRun(unittest.TestCase):
+    def test_a_master_that_could_not_be_updated_is_said_and_fails_the_run(self):
+        for said, code in (("yes", 0), ("no", 1)):
+            sent = []
+            with mock.patch.object(helper, "one_line", lambda *a: "one line"), \
+                    mock.patch.object(helper, "claude_code", lambda *a: "2.1.356"), \
+                    mock.patch.object(helper, "send", lambda new: sent.append(new) or "the facts are sent"), \
+                    contextlib.redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(helper.main(["--updated", said]), code)
+            self.assertEqual(sent[0]["rules_updated"], said == "yes")
+            self.assertEqual("could not be updated" in out.getvalue(), said == "no")
 
 
 class TheFacts(unittest.TestCase):

@@ -133,6 +133,14 @@ class TheList(Base):
             self.main()
             self.assertEqual(len(self.items()), still_open, code)
 
+    def test_an_item_that_closes_by_itself_is_never_joined_with_other_work(self):
+        self.a_run(record("F01", "try_first"), record("F02", "try_first", url="https://example.com/other"))
+        self.main()
+        state = self.state()
+        state["items"][0]["mac_needs"] = {"claude_code": "2.1.345"}
+        with self.assertRaises(ol.Refused):
+            ol.join(state, state["items"][1]["id"], state["items"][0]["id"], "2026-12-23")
+
     def test_a_record_kept_under_another_name_is_listed_too(self):
         self.a_run(record("F01", "fix_now"))
         self.put("days/2026-12-23/watch/2026-12-23T020000Z/accepted/misfiled-record-F02.json", record("F02", "fix_now"))

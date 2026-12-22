@@ -191,6 +191,8 @@ def join(state, name, into, today):
         raise Refused("an item cannot join itself")
     if [one[k] for k in ("outcome", "by_date", "look_again_on")] != [other[k] for k in ("outcome", "by_date", "look_again_on")]:
         raise Refused("the two have another date or another kind, so joining would lose one; close one with its reason")
+    if one.get("mac_needs") != other.get("mac_needs"):
+        raise Refused("one of the two closes by itself when the Mac has a version, so the other's work would go with it")
     other["from"] += [i for i in one["from"] if i not in other["from"]]
     other["also"] += [w for w in [one["what"], *one["also"]] if w != other["what"] and w not in other["also"]]
     if one["settles"] and one["settles"] != other["settles"]:

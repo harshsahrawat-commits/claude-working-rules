@@ -4,7 +4,7 @@ The judge quotes a line of a file under `places/` and checks.py opens that line 
 whole and must say which places are files of it. No model is involved. The snapshot is built from:
 
   - this repository (the master) at the commit the daily job runs on: its shared rule files, its own CLAUDE.md,
-    the copies of each project's CLAUDE.md it keeps under `projects/`, and the Mac's rule file under `mac/`;
+    the copies of each project's CLAUDE.md it keeps under `projects/`, and the Mac's rule file `local.md`;
   - the folder `places-kept/` of the private repository `ai-watch`: the facts no rule file shows (the
     inventory, the Mac's tools, what a search of each repository found) and the rule files of repositories the
     master keeps no copy of. A file that comes from the master is never taken from there.
