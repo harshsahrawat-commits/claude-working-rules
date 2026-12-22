@@ -2,7 +2,7 @@
 name: AI watch judge
 description: Decides for each finding if, where and how it applies to the owner's way of working, and writes one record with one of seven outcomes.
 model:
-  id: claude-opus-5-5
+  id: claude-opus-5-6
   effort: high
 tools:
   - type: agent_toolset_20260401

@@ -34,8 +34,8 @@ class Services:
             ("GET", api + "/v1/models?limit=1"): (200, {"anthropic-workspace-id": "wrkspc_made_up"}, {"data": []}),
             ("GET", api + "/v1/agents?limit=1"): (200, {}, {"data": []}),
             ("GET", api + "/v1/models/claude-haiku-5-5"): (200, {}, {"id": "claude-haiku-5-5"}),
-            ("GET", api + "/v1/models/claude-sonnet-5-5"): (200, {}, {"id": "claude-sonnet-5-5"}),
-            ("GET", api + "/v1/models/claude-opus-5-5"): (200, {}, {"id": "claude-opus-5-5"}),
+            ("GET", api + "/v1/models/claude-sonnet-5-6"): (200, {}, {"id": "claude-sonnet-5-6"}),
+            ("GET", api + "/v1/models/claude-opus-5-6"): (200, {}, {"id": "claude-opus-5-6"}),
             ("GET", hub + "/repos/someone/ai-watch"): (200, {}, {"private": True, "default_branch": "main"}),
             ("GET", hub + "/repos/someone/ai-watch/contents/setup-check.md"): (404, {}, {"message": "Not Found"}),
             ("PUT", hub + "/repos/someone/ai-watch/contents/setup-check.md"): (201, {}, {"content": {}}),
@@ -137,10 +137,10 @@ class AKeyThatDoesNotWork(unittest.TestCase):
 
     def test_a_missing_model_is_named(self):
         gone = (404, {}, {"type": "error", "error": {"type": "not_found_error", "message": "no"}})
-        result = run(Services(**{"GET_/v1/models/claude-sonnet-5-5": gone}))
+        result = run(Services(**{"GET_/v1/models/claude-sonnet-5-6": gone}))
         line = [l for l in result.lines if l.sentence.startswith("The three models")][0]
         self.assertEqual(line.state, "failed")
-        self.assertIn("claude-sonnet-5-5", line.fact)
+        self.assertIn("claude-sonnet-5-6", line.fact)
 
     def test_a_watch_repository_that_is_public_fails(self):
         public = (200, {}, {"private": False, "default_branch": "main"})

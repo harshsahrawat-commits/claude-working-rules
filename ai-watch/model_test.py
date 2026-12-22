@@ -35,7 +35,7 @@ import time
 BETA = "managed-agents-2026-04-01"
 MOUNT = "/workspace/ai-watch"
 OUTPUTS = "/mnt/session/outputs"
-MODELS = ("claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5")
+MODELS = ("claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5", "claude-sonnet-5-6", "claude-opus-5-6")
 EFFORTS = (None, "low", "medium", "high")           # the owner's rule: effort never goes above high
 ROLES = {"reader": "agents/reader.md", "judge": "agents/judge.md", "second": "agents/second-reader.md"}
 ROLE_TOOLS = {"reader": ("read", "glob", "grep", "write"), "judge": ("read", "glob", "grep", "write"),
@@ -51,6 +51,7 @@ WORKDIR = "/workspace"   # Anthropic's docs: the folder a path without a leading
 # are five times as high beyond it. Running time is 8 cents an hour. Used only for a second figure beside the
 # cost Anthropic reports for a session, and in its place when Anthropic reports none.
 PRICES = {"claude-opus-5-5": (4.0, 20.0, 0.20), "claude-sonnet-5-5": (2.0, 10.0, 0.10),
+          "claude-opus-5-6": (4.0, 20.0, 0.20), "claude-sonnet-5-6": (2.0, 10.0, 0.10),
           "claude-haiku-5-5": (0.10, 0.50, 0.01)}
 RUNTIME_CENTS_AN_HOUR = 8.0
 

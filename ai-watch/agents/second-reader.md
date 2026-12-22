@@ -2,7 +2,7 @@
 name: AI watch second reader
 description: Tries to prove each of the judge's records wrong before anything is applied.
 model:
-  id: claude-sonnet-5-5
+  id: claude-sonnet-5-6
   effort: medium
 tools:
   - type: agent_toolset_20260401

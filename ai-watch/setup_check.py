@@ -30,7 +30,7 @@ GITHUB = "https://api.github.com"
 WATCH_REPOSITORY = "ai-watch"
 RESULT_FILE = "setup-check.md"
 # The models the US$5 test compares (the owner's model rule: latest generation only).
-MODELS = ["claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5"]
+MODELS = ["claude-haiku-5-5", "claude-sonnet-5-6", "claude-opus-5-6"]
 # Anthropic's documented headers for Managed Agents (platform.claude.com/docs, read 21 December 2026).
 ANTHROPIC_VERSION = "2026-10-21"
 MANAGED_AGENTS_BETA = "managed-agents-2026-04-01"

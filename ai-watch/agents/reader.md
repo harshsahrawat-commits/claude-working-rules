@@ -2,7 +2,7 @@
 name: AI watch reader
 description: Reads the text the collector found new or changed and writes one finding for each thing a team working with Claude could do, stop doing or do differently.
 model:
-  id: claude-sonnet-5-5
+  id: claude-sonnet-5-6
   effort: medium
 tools:
   - type: agent_toolset_20260401
