@@ -6,9 +6,10 @@
 # repository's main branch; it checks itself with the watch's tests before any session; it touches nothing but
 # that repository's `days/<day>/watch/`, `links/` and the agents' branches `day/<role>`; it changes no rule file
 # (carry_write is false while the owner watches the first runs); it stops after 150 minutes; and its last line
-# is its problem report. Its first two runs were read on 22 December 2026, so it runs each morning: once after the
-# collector's 01:17 UTC start, and again two hours later for a day too long for one part (or a collector GitHub
-# started late). A run that finds nothing waiting starts no session and costs nothing.
+# is its problem report. Its first two runs were read on 22 December 2026, so it runs each morning: as soon as the
+# collector finishes (GitHub started the collector's 01:17 UTC timer more than six hours late on 22 December, so a
+# fixed time could come before it), and again at 04:43 UTC for a day too long for one part. A run that finds
+# nothing waiting starts no session and costs nothing.
 #
 # This log is public. It shows counts, cents and passed or failed, never a page's words, an agent's words, a
 # session's id or a key. The keys are this repository's secrets AI_WATCH_ANTHROPIC_API_KEY and
@@ -16,8 +17,10 @@
 name: "AI watch: read the day"
 on:
   workflow_dispatch:
+  workflow_run:
+    workflows: ["AI watch: collect what is new"]
+    types: [completed]
   schedule:
-    - cron: "43 2 * * *"
     - cron: "43 4 * * *"
 concurrency:
   group: ai-watch-agents
