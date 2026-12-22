@@ -10,7 +10,7 @@ have moved since the day was read:
     stays under its limit of lines;
   - no other place is left contradicting the new line (agree.py), also not a line of the same words;
   - a finding whose item on the owner's open list was closed, by a no or otherwise, is never made, and a later
-    finding that would change the same line of the same file is held;
+    finding that asks for the same change again is held;
   - a finding is made whole or not at all, and once: applied.json in the private repository remembers, and a
     commit already here that names the finding counts too, in case that note was lost;
   - the commit's own words pass the public check: what does not (a line for the owner, an address) is left out.
@@ -24,6 +24,7 @@ Tests: ai-watch/test_apply.py.
 """
 import argparse
 import datetime
+import difflib
 import importlib.util
 import json
 import os
@@ -32,6 +33,7 @@ import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+ALIKE = 0.5                                     # two added lines this alike ask for the same thing
 DAYS = 7                                        # a run older than this is no longer today's news
 RUN = re.compile(r"\d{4}-\d{2}-\d{2}T\d{6}Z(?:-\d)?")
 AUTHOR = ("-c", "user.name=github-actions[bot]", "-c", "user.email=41898282+github-actions[bot]@users.noreply.github.com")
@@ -101,24 +103,32 @@ def waiting(data):
     return sorted(out, key=lambda one: (one[0], any(c.get("action") != "add_after" for c in one[2])))
 
 
-def _lines(change):
-    return change["file"], change["old"].rstrip()
+def _again(change, refused):
+    """True when a change asks again for what was refused: the same line replaced, whatever the new words; or
+    much the same line added in the same place. Another addition after that line is a change of its own."""
+    if (change["file"], change["old"].rstrip()) != (refused["file"], refused["old"].rstrip()):
+        return False
+    adds = [c.get("action") == "add_after" for c in (change, refused)]
+    if not all(adds):
+        return adds[0] == adds[1]
+    words = [re.findall(r"\w+", c["new"].lower()) for c in (change, refused)]
+    return difflib.SequenceMatcher(None, *words, autojunk=False).ratio() >= ALIKE
 
 
 def settled(data):
-    """The lines whose change the owner refused or settled another way: {(file, line): how}. A later finding about
-    one of them is held with that reason, whatever its id. An item this program closed, or one joined into
+    """The changes the owner refused or settled another way: [(change, how)]. A later finding that asks for one of
+    them again is held with that reason, whatever its id. An item this program closed, or one joined into
     another, says no such thing."""
     items = _json(os.path.join(data, "open-list.json"), {}).get("items") or []
     how = {name: i["how"] for i in items if i["closed"]
            and i["how"] != _load("open_list").CHANGED and not i["how"].startswith("the same as ")
            for name in i["from"]}
-    out, days = {}, os.path.join(data, "days")
+    out, days = [], os.path.join(data, "days")
     for day in sorted(os.listdir(days)) if os.path.isdir(days) else []:
         for run in {name.split("/", 1)[0] for name in how}:
             for change in _json(os.path.join(days, day, "watch", run, "carry.json"), {}).get("carried") or []:
                 if f"{run}/{change['finding']}" in how:
-                    out[_lines(change)] = how[f"{run}/{change['finding']}"]
+                    out.append((change, how[f"{run}/{change['finding']}"]))
     return out
 
 
@@ -196,9 +206,9 @@ def run(master, data, today, table, line_reason=None, max_lines=None):
         if there:
             done.append(dict(entry, state="changed", commit=there, files=sorted({c["file"] for c in changes})))
             continue
-        before = next((closed[_lines(c)] for c in changes if _lines(c) in closed), None)
+        before = next((how for old, how in closed if any(_again(c, old) for c in changes)), None)
         if before is not None:
-            after, why, left = None, f"a change of the same line was settled before: {before}", []
+            after, why, left = None, f"the same change was settled before: {before}", []
         elif _old(stamp, today):
             after, why, left = None, "it waited more than a week, so the page has to be read again", []
         elif many[stamp] > carry.MAX_CHANGES:
