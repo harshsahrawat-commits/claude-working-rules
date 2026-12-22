@@ -42,7 +42,7 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       - name: Test the programs with made-up material
-        run: python3 -m unittest ai-watch/test_checks.py ai-watch/test_daily.py ai-watch/test_second_reading.py ai-watch/test_snapshot.py ai-watch/test_carry.py ai-watch/test_model_test.py ai-watch/test_save.py ai-watch/test_add_link.py
+        run: python3 -m unittest ai-watch/test_checks.py ai-watch/test_daily.py ai-watch/test_second_reading.py ai-watch/test_remember.py ai-watch/test_snapshot.py ai-watch/test_carry.py ai-watch/test_model_test.py ai-watch/test_save.py ai-watch/test_add_link.py
       - name: Fetch the private repository
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:

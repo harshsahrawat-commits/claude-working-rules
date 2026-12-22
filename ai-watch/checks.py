@@ -179,6 +179,22 @@ def _one_of(rep, who, line, value, allowed):
     return True
 
 
+# collect.py puts a line like these above each part of a changed page. What stands under BEFORE is the old
+# wording: the reader needs it to say what changed, and nothing may be quoted from it as what the page says.
+_PART = re.compile(r"(?m)^=== [A-Z]+, [^\n]* ===$")
+_OLD_PART = "=== BEFORE, "
+
+
+def _still_said(page):
+    """(the item's text without its old wording, its old wording). The marks stay in, so no quote runs across one."""
+    marks, parts = _PART.findall(page), _PART.split(page)
+    now, old = [parts[0]], []
+    for mark, part in zip(marks, parts[1:]):
+        now.append(mark)
+        (old if mark.startswith(_OLD_PART) else now).append(part)
+    return "\n".join(now), "\n".join(old)
+
+
 def _page_quotes(rep, who, line, quotes, page):
     """Every quote is on the page. Returns False when one is not, or is too long."""
     if not isinstance(quotes, list) or not quotes or not all(isinstance(q, str) and q.strip() for q in quotes):
@@ -187,6 +203,7 @@ def _page_quotes(rep, who, line, quotes, page):
     if page is None:   # a missing page, or one that is not text: nothing it is said to hold can be looked for
         rep.problem(who, line, "page_not_readable", "the page's text cannot be opened, so no quote can be looked for")
         return False
+    page, old = _still_said(page)
     strict, loose, found = squash(page), None, True
     for q in quotes:
         if len(q) > QUOTE_LIMIT:
@@ -197,6 +214,10 @@ def _page_quotes(rep, who, line, quotes, page):
         loose = loose or loosen(page)
         if loosen(q) and loosen(q) in loose:
             rep.note(who, line, "quote_inexact", f"on the page but for its marks or quote signs: {q[:60]!r}")
+        elif loosen(q) and loosen(q) in loosen(old):
+            rep.problem(who, line, "quote_old_wording",
+                        f"this is the old wording, which the page no longer says; quote what stands under NOW: {q[:60]!r}")
+            found = False
         else:
             rep.problem(who, line, "quote_not_on_page", f"not on the page: {q[:60]!r}")
             found = False

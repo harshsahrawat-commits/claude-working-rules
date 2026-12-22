@@ -9,6 +9,7 @@ import sys
 import tempfile
 import types
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 spec = importlib.util.spec_from_file_location("daily", os.path.join(HERE, "daily.py"))
@@ -55,6 +56,64 @@ class Queue(unittest.TestCase):
                                                    "caps": caps or {"reader": 100, "judge": 300, "second": 100}})
         put(os.path.join(folder, "result.json"), {"reader_read": read, "ran_to_end": finished, "costs": costs or {},
                                                   "ends": ends or {}, **({"covered": covered} if covered else {})})
+
+    WORTH = {"pages": [["/p1$", 3], ["/p4$", 1]]}
+
+    def mark(self, day, *numbers):
+        path = os.path.join(self.data, "days", day, "day", "index.json")
+        with open(path, encoding="utf-8") as f:
+            index = json.load(f)
+        for item in index["items"]:
+            if item["item"] in numbers:
+                item["queued"] = True
+        put(path, index)
+
+    def numbers(self, *args):
+        day, items, _ = daily.next_part(self.data, "2026-12-22", 1000, *args)
+        return day, [i["item"] for i in items]
+
+    def test_a_page_set_aside_or_of_the_third_kind_waits_until_nothing_newer_does(self):
+        self.day("2026-12-22", [10, 10, 10, 10])
+        self.mark("2026-12-22", "02")
+        self.day("2026-12-23", [10, 10])                     # its 01 is of the third kind
+        self.assertEqual(self.numbers(self.WORTH), ("2026-12-22", ["03", "04"]))
+        self.run_on("2026-12-22", "2026-12-22T010000Z", ["03", "04"], True)
+        self.assertEqual(self.numbers(self.WORTH), ("2026-12-23", ["02"]))
+        self.run_on("2026-12-23", "2026-12-23T010000Z", ["02"], True)
+        self.assertEqual(self.numbers(self.WORTH), ("2026-12-23", ["01"]))      # the newest day's queue first
+        self.run_on("2026-12-23", "2026-12-23T020000Z", ["01"], True)
+        self.assertEqual(self.numbers(self.WORTH), ("2026-12-22", ["01", "02"]))
+
+    def test_the_queue_gives_a_run_only_its_own_small_part_and_the_owners_links_go_before_it(self):
+        self.day("2026-12-22", [30, 30, 30])
+        self.mark("2026-12-22", "01", "02", "03")
+        self.assertEqual(self.numbers(None, 65), ("2026-12-22", ["01", "02"]))
+        self.link("one", 10)
+        day, items, links = daily.next_part(self.data, "2026-12-22", 1000, None, 65)
+        self.assertEqual((day, items, len(links)), (None, [], 1))
+
+    def test_when_a_day_does_not_fit_the_pages_most_likely_to_matter_come_first(self):
+        self.day("2026-12-22", [600, 600, 600, 600])
+        self.assertEqual(self.numbers(self.WORTH), ("2026-12-22", ["04"]))
+
+    def test_the_queue_keeps_money_for_every_day_of_the_month_still_to_come(self):
+        self.assertEqual(daily.keep_for_the_month("2026-12-22T010000Z", 150), 9 * 150)
+        self.assertEqual(daily.keep_for_the_month("2026-12-31T010000Z", 150), 0)
+        self.assertEqual(daily.keep_for_the_month("2027-02-27T010000Z", 150), 150)
+
+    def test_the_queue_is_left_alone_when_the_months_money_is_needed_for_its_mornings(self):
+        self.day("2026-12-22", [10])
+        self.mark("2026-12-22", "01")
+        for keep, starts in ((0, True), (7500, False)):
+            put(os.path.join(self.data, "plan", "daily.json"), dict(PLAN, queue={"max_characters": 100, "keep_per_day_cents": keep}))
+            put(os.path.join(self.data, "plan", "worth.json"), self.WORTH)
+            said = io.StringIO()
+            with contextlib.redirect_stdout(said), mock.patch.object(daily, "keep_for_the_month", lambda s, c: c):
+                code = daily.main(["--plan", os.path.join(self.data, "plan", "daily.json"), "--data", self.data,
+                                   "--master", ".", "--reserve-only"])
+            self.assertEqual(code, 0)
+            self.assertEqual("nothing waits" in said.getvalue(), not starts, said.getvalue())
+            shutil.rmtree(os.path.join(self.data, "days", "2026-12-22", "watch"), ignore_errors=True)
 
     def test_a_day_before_the_start_day_is_never_sent(self):
         self.day("2026-12-21", [10])

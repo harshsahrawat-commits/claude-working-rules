@@ -166,7 +166,8 @@ def session_request(entry, ids, test, repo_url, token, branch=None, kickoff=None
         "environment_id": ids["environment"],
         "budget": {"type": "limit", "max_list_cost": {"amount": str(entry["cap_cents"]), "currency": "USD"}},
         "resources": [{"type": "github_repository", "url": repo_url, "authorization_token": token,
-                       "checkout": {"type": "branch", "name": branch or "test/" + role}, "mount_path": MOUNT}],
+                       "checkout": {"type": "branch", "name": branch or "test/" + role}, "mount_path": MOUNT}]
+                     + list(entry.get("memory") or []),          # the watch's memory stores, read only (remember.py)
         "initial_events": [{"type": "user.message", "content": [{"type": "text", "text": kickoff or KICKOFF[role]}]}],
         "metadata": {"part": "ai-watch", "test": test, "session": entry["name"]},
         "title": f"{test} {entry['name']}",
@@ -399,6 +400,9 @@ def _inside(path, roots):
 KEPT_RESULT = re.compile(r"/tmp/repl-output-sevt_[A-Za-z0-9]+\.txt")
 
 
+MEMORY = "/mnt/memory"      # where Anthropic mounts a session's memory stores; remember.py attaches them read only
+
+
 def audit(events, role):
     """How often each tool was called, and every call that left the two folders a role may use.
 
@@ -415,7 +419,7 @@ def audit(events, role):
             continue
         if role == "probe" or not isinstance(inputs, dict):
             continue
-        roots = (OUTPUTS,) if name == "write" else (MOUNT, OUTPUTS)
+        roots = (OUTPUTS,) if name == "write" else (MOUNT, OUTPUTS, MEMORY)
         paths = [inputs[k] for k in ("file_path", "path") if isinstance(inputs.get(k), str)]
         if name == "read" and len(paths) == 1 and KEPT_RESULT.fullmatch(paths[0]):
             kept += 1

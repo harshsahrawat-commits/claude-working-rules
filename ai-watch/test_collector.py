@@ -9,6 +9,7 @@ import importlib.util
 import io
 import json
 import os
+import re
 import sys
 import tempfile
 import unittest
@@ -239,6 +240,11 @@ class Days(unittest.TestCase):
         with open(os.path.join(self.root, index["items"][n]["file"]), encoding="utf-8") as f:
             return f.read()
 
+    def news(self, index, n=0):
+        """What an item says is new: its text without the old wording and the unchanged paragraphs beside a change."""
+        parts = re.split(r"(?m)^(=== [A-Z]+, .* ===)$", self.item(index, n))
+        return "".join(parts[:1] + [t for m, t in zip(parts[1::2], parts[2::2]) if m in (collect.NOW, collect.REMOVED)])
+
     def test_a_links_first_run_keeps_its_pages_and_sends_nothing(self):
         index = self.day()
         self.assertEqual(index["items"], [])
@@ -280,9 +286,10 @@ class Days(unittest.TestCase):
         index = self.day()
         self.assertEqual([(i["url"], i["change"]) for i in index["items"]], [(DOCS + "hooks", "changed page")])
         text = self.item(index).split("\n----\n")[1]
-        self.assertIn("Only the paragraphs that are new or changed follow", text)
-        self.assertIn("## What a hook is\n\nA hook stops after ten minutes.", text)
-        self.assertNotIn("A hook runs a command.", text)
+        self.assertIn("Only what changed on this page follows", text)
+        self.assertIn(f"## What a hook is\n\n{collect.UNCHANGED}\nA hook runs a command.\n\n{collect.NOW}\n"
+                      "A hook stops after ten minutes.", text)
+        self.assertNotIn("A hook runs a command.", self.news(index))
         self.assertNotIn("option7", text)
         self.assertEqual(index["links"]["S6"]["changed"], 1)
 
@@ -292,9 +299,146 @@ class Days(unittest.TestCase):
         self.docs["hooks"] = (title, body.replace("Does thing number 7.", "Does thing number 7, and since 3.4 also 8."))
         self.put_docs()
         text = self.item(self.day()).split("\n----\n")[1]
-        self.assertIn("## Settings\n\n" + TABLE[0] + "\n" + TABLE[1] + "\n| option7 | Does thing number 7, and since 3.4 also 8. |", text)
+        self.assertIn(f"## Settings\n\n{collect.BEFORE}\n| option7 | Does thing number 7. |\n\n{collect.NOW}\n" + TABLE[0] + "\n" + TABLE[1] + "\n| option7 | Does thing number 7, and since 3.4 also 8. |", text)
         self.assertNotIn("option6", text)
         self.assertNotIn("option8 ", text)
+
+    def change(self, name, old, new):
+        title, body = self.docs[name]
+        self.assertIn(old, body)
+        self.docs[name] = (title, body.replace(old, new))
+        self.put_docs()
+
+    def test_a_rewritten_paragraph_comes_with_its_old_wording_above_it(self):
+        self.day()
+        self.change("review", "It posts findings.", "It posts findings and a summary.")
+        text = self.item(self.day())
+        self.assertIn(f"{collect.UNCHANGED}\nA review reads the change.\n\n{collect.BEFORE}\nIt posts findings.\n\n"
+                      f"{collect.NOW}\nIt posts findings and a summary.", text)
+
+    def test_the_line_a_new_list_belongs_to_comes_with_it(self):
+        self.docs["review"] = ("Review", "Start a review in one of these ways:\n\nType the command.\n\nThat is all.")
+        self.put_docs()
+        self.day()
+        self.change("review", "Type the command.", "Type the command.\n\nPress the button.")
+        text = self.item(self.day())
+        self.assertIn(f"{collect.UNCHANGED}\nType the command.\n\n{collect.NOW}\nPress the button.\n\n"
+                      f"{collect.UNCHANGED}\nThat is all.", text)
+
+    def test_text_taken_off_a_page_is_sent_as_removed(self):
+        self.day()
+        self.change("review", "\n\nIt posts findings.", "")
+        index = self.day()
+        self.assertEqual([(i["url"], i["change"]) for i in index["items"]], [(DOCS + "review", "changed page")])
+        self.assertIn(f"{collect.REMOVED}\nIt posts findings.", self.item(index))
+        self.assertNotIn(collect.NOW, self.item(index))
+        self.assertEqual(self.day()["items"], [])                 # said once
+
+    def test_text_that_moved_to_another_page_is_not_sent_as_removed(self):
+        self.day()
+        self.change("review", "\n\nIt posts findings.", "")
+        self.change("hooks", "A hook runs a command.", "A hook runs a command.\n\nIt posts findings.")
+        self.assertEqual(self.day()["items"], [])
+
+    def test_a_row_taken_out_of_a_table_comes_with_the_tables_header(self):
+        self.day()
+        self.change("hooks", "| option7 | Does thing number 7. |\n", "")
+        text = self.item(self.day())
+        self.assertIn(f"{collect.REMOVED}\n" + "\n".join(TABLE[:2]) + "\n| option7 | Does thing number 7. |", text)
+        self.assertNotIn("option6", text)
+
+    SAMPLE = "```python\n" + "\n".join(f"line_{n} = {n}" for n in range(20)) + "\nmodel = 'old'\nend = 1\n```"
+
+    def test_a_long_code_sample_comes_as_the_lines_that_changed_with_the_line_above_and_below(self):
+        self.docs["review"] = ("Review", self.SAMPLE)
+        self.put_docs()
+        self.day()
+        self.change("review", "'old'", "'new'")
+        text = self.item(self.day())
+        self.assertIn(f"{collect.BEFORE}\n[...]\nline_19 = 19\nmodel = 'old'\nend = 1\n[...]\n\n"
+                      f"{collect.NOW}\n[...]\nline_19 = 19\nmodel = 'new'\nend = 1\n[...]", text)
+        self.assertNotIn("line_7", text)
+
+    def test_the_same_edit_in_the_code_samples_of_many_pages_is_sent_once_and_another_edit_still_comes(self):
+        self.docs["review"] = ("Review", self.SAMPLE)
+        self.docs["score"] = ("Score", self.SAMPLE.replace("line_3 = 3", "line_3 = 'three'"))
+        self.docs["count"] = ("Count", self.SAMPLE.replace("line_4 = 4", "line_4 = 'four'"))
+        self.put_docs()
+        self.day()
+        for name in ("review", "score", "count"):
+            self.change(name, "'old'", "'new'")
+        self.change("count", "line_9 = 9", "line_9 = 'nine'")
+        index = self.day()
+        self.assertEqual(len(index["items"]), 2)
+        self.assertIn("line_9 = 'nine'", "".join(self.news(index, n) for n in range(2)))
+
+    def test_a_model_added_to_the_header_of_many_pages_is_said_once_and_a_status_every_time(self):
+        head = "---\ntitle: {0}\nstatus: beta\nzdr: yes\nnote: none\nmodels:\n- claude-a-1\n- claude-a-0\n- claude-b-1\n---\n\nPage {0}."
+        for name in ("one", "two", "three"):
+            self.docs[name] = (name, head.format(name))
+        self.put_docs()
+        self.day()
+        for name in ("one", "two", "three"):
+            self.change(name, "models:\n", "models:\n- claude-a-2\n")
+        self.assertEqual(len(self.day()["items"]), 1)
+        for name in ("one", "two", "three"):
+            self.change(name, "status: beta", "status: ga")
+        self.assertEqual(len(self.day()["items"]), 3)
+
+    def test_a_line_taken_out_of_a_long_list_is_sent_as_removed(self):
+        self.docs["review"] = ("Review", "\n".join(f"- choice {n}" for n in range(12)))
+        self.put_docs()
+        self.day()
+        self.change("review", "- choice 5\n", "")
+        text = self.item(self.day())
+        self.assertIn(f"{collect.REMOVED}\n[...]\n- choice 4\n- choice 5\n- choice 6\n[...]", text)
+        self.assertNotIn(collect.BEFORE, text)
+
+    def test_a_link_that_only_leads_somewhere_else_is_not_a_change(self):
+        self.docs["review"] = ("Review", "Read [the guide](https://docs.example.com/a) first.")
+        self.put_docs()
+        self.day()
+        self.change("review", "/a)", "/b)")
+        self.assertEqual(self.day()["items"], [])
+        self.change("review", "the guide", "the long guide")
+        self.assertEqual(len(self.day()["items"]), 1)
+
+    def test_a_listing_that_only_shows_other_pages_is_not_a_change(self):
+        page = "<html><body><main><h1>All resources</h1><p>Everything we wrote.</p>{}<p>Showing {} of {} resources</p></main></body></html>"
+        self.resources["resources/all"] = page.format("", 1, 1)
+        self.put_site()
+        self.day()
+        self.resources["resources/guide-two"] = resource_page("Guide two for teams", ["Another step."])
+        self.resources["resources/all"] = page.format("<h3>Guide two for teams</h3><p>A guide with one more step.</p>", 2, 2)
+        self.put_site()
+        self.assertEqual([i["url"] for i in self.day()["items"]], [SITE + "resources/guide-two"])
+
+    def test_a_section_that_shares_its_name_with_a_page_is_still_followed_when_it_holds_more_than_a_card(self):
+        self.docs["review"] = ("Review", "## Hooks\n\n" + "\n\n".join(f"Sentence {n} says something about it, at some length and in full." for n in range(12)))
+        self.put_docs()
+        self.day()
+        self.change("review", "Sentence 3 says", "Sentence 3 now says")
+        self.assertIn("Sentence 3 now says", self.news(self.day()))
+
+    def test_no_finding_may_quote_the_old_wording_and_one_may_quote_what_was_removed(self):
+        self.day()
+        self.change("review", "It posts findings.", "It posts findings and a summary.")
+        self.change("hooks", "\n\n## Settings", "\n\n## Settings\n\nSettings live in a file.")
+        self.day()
+        self.change("review", "It posts findings and a summary.", "It posts findings, a summary and a score.")
+        self.change("hooks", "\n\nSettings live in a file.", "")
+        index = self.day()
+        snap = checks.Snapshot(self.root)
+        for name, words, code in (("review", "It posts findings and a summary.", "quote_old_wording"),
+                                  ("review", "It posts findings, a summary and a score.", None),
+                                  ("review", "A review reads the change.", None),
+                                  ("hooks", "Settings live in a file.", None)):
+            item = next(i for i in index["items"] if i["url"] == DOCS + name)
+            finding = {"id": "F01", "item": item["item"], "url": item["url"], "page_date": "none", "heading": "x",
+                       "kind": "fact", "what_changed": "It changed.", "page_words": [words], "details": ["none"]}
+            doc = {"day": index["day"], "items": [{"item": i["item"], "main_point": "A point."} for i in index["items"]], "findings": [finding]}
+            codes = {p["code"] for p in checks.check_findings(doc, snap)["problems"]} - {"item_without_finding"}
+            self.assertEqual(codes, {code} if code else set(), words)
 
     def test_text_that_already_stood_on_another_page_is_not_new(self):
         self.day()
@@ -578,7 +722,7 @@ class Days(unittest.TestCase):
         self.put_site()
         index = self.day()                                        # and it is still compared like any entry
         self.assertEqual([(i["url"], i["change"]) for i in index["items"]], [(SITE + "changelog/lock-effort", "changed page")])
-        self.assertNotIn("Admins can lock it.", self.item(index))
+        self.assertNotIn("Admins can lock it.", self.news(index))
 
     def test_an_edit_made_to_a_changelog_entry_while_its_label_was_missing_reaches_the_reader_when_the_label_is_back(self):
         self.entries["pins"] = entry_page("Pin a session", "Dec 7, 2026", ["product=the-tool"], ["Pins keep a session."])
@@ -596,7 +740,7 @@ class Days(unittest.TestCase):
         index = self.day()                                        # the label is back, and the edit is seen now
         self.assertEqual([(i["url"], i["change"]) for i in index["items"]], [(SITE + "changelog/lock-effort", "changed page")])
         self.assertIn("From January the lock is on by default.", self.item(index))
-        self.assertNotIn("Admins can lock it.", self.item(index))
+        self.assertNotIn("Admins can lock it.", self.news(index))
         self.assertEqual(self.day()["items"], [])                 # and nothing is sent twice
 
     def test_a_changelog_entry_that_left_the_owners_labels_is_not_followed_and_is_compared_with_its_kept_text_if_it_returns(self):
@@ -617,7 +761,7 @@ class Days(unittest.TestCase):
         index = self.day()                                        # back under the owner's label: what changed since, not the entry whole
         self.assertEqual([(i["url"], i["change"]) for i in index["items"]], [(SITE + "changelog/lock-effort", "changed page")])
         self.assertIn("The other tool locks it too.", self.item(index))
-        self.assertNotIn("Admins can lock it.", self.item(index))
+        self.assertNotIn("Admins can lock it.", self.news(index))
 
     def test_a_changelog_entry_is_not_followed_while_its_link_is_off_the_owners_reading_list(self):
         self.entries["pins"] = entry_page("Pin a session", "Dec 7, 2026", ["account=individual"], ["Pins keep a session."])
@@ -633,7 +777,7 @@ class Days(unittest.TestCase):
         index = self.day()                                        # and put it back: what changed since is sent, not the entry whole
         self.assertEqual([(i["url"], i["change"]) for i in index["items"]], [(SITE + "changelog/pins", "changed page")])
         self.assertIn("Pins now last a week.", self.item(index))
-        self.assertNotIn("Pins keep a session.", self.item(index))
+        self.assertNotIn("Pins keep a session.", self.news(index))
 
     def test_when_no_entry_shows_the_label_of_one_of_the_owners_links_the_others_are_compared_and_that_link_is_reported(self):
         self.entries["pins"] = entry_page("Pin a session", "Dec 7, 2026", ["product=the-tool"], ["Pins keep a session."])
@@ -693,7 +837,7 @@ class Days(unittest.TestCase):
         index = self.day()                                        # the line that shows an entry's labels is text of the page
         self.assertEqual([(i["url"], i["change"]) for i in index["items"]], [(SITE + "changelog/desk", "changed page")])
         self.assertIn("the-tool team individual", self.item(index))
-        self.assertNotIn("The desk is yours.", self.item(index))
+        self.assertNotIn("The desk is yours.", self.news(index))
 
     def test_a_label_whose_entries_could_not_be_opened_today_is_not_reported_as_not_seen(self):
         self.entries["desk"] = entry_page("A desk for one", "Dec 5, 2026", ["account=individual"], ["The desk is yours."])

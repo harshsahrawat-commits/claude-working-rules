@@ -36,8 +36,10 @@ You did not write the records, the way a reviewer did not write the code it read
 In the repository mounted in your container:
 
 - `records/records.json`: a small batch of the judge's records, about twenty. Other sessions read the rest.
-- `day/`: the text of each page these records quote. `day/index.json` lists the items.
+- `day/`: the text of each page these records quote. `day/index.json` lists the items. The item of a changed page holds only what changed, each part under a line that names it: `=== NOW`, `=== BEFORE` (the old wording, no longer true: it proves nothing about today), `=== REMOVED` (gone from the page) and `=== UNCHANGED` (only there to be understood). `[...]` stands where text was left out, so its absence there is no proof that the page does not say something.
 - `places/`: a snapshot of every place the owner's way of working lives. Start with `places/README.md`. `places/facts/inventory.md` lists every place by id, including the ones that are not files.
+
+You may also have a memory, a folder under `/mnt/memory/` that you can only read: the owner's answers to earlier proposals (`answers.md`), in the owner's words. Read it first. A record that proposes what the owner already refused is wrong, unless it names the answer and shows something new on the page. It is not a file under `places/`, so your evidence still quotes the page or a line of the owner's files.
 
 ## How to try to break a record
 

@@ -132,6 +132,10 @@ def read_plan(plan):
         v = plan.get(name)
         if isinstance(v, bool) or not isinstance(v, int) or not low <= v <= high:
             stop(f"{name} is a whole number from {low} to {high}")
+    queue = plan.get("queue", {"max_characters": 0, "keep_per_day_cents": 0})
+    if not isinstance(queue, dict) or not _whole(queue.get("max_characters"), 0, 2_000_000) \
+            or not _whole(queue.get("keep_per_day_cents"), 0, 7500):
+        stop("queue: max_characters and keep_per_day_cents are whole numbers")
     if not isinstance(plan.get("start_day"), str) or not DAY_NAME.fullmatch(plan["start_day"]):
         stop("start_day is a date written 2026-12-22")
     if plan.get("carry_write") is not False:
@@ -228,23 +232,46 @@ def newly_given_up(data):
     return new
 
 
-def next_part(data, start_day, max_characters):
+def worth_of(url, table):
+    """1, 2 or 3: how likely a page is to touch how the owner builds (run/worth.json). Without a table, 2."""
+    for pattern, number in (table or {}).get("pages", []):
+        if re.search(pattern, url or ""):
+            return number
+    return 2
+
+
+def queued(item, table):
+    """An item that waits until nothing newer does: set aside by hand, or a page of the third kind."""
+    return bool(item.get("queued")) or worth_of(item.get("url"), table) >= 3
+
+
+def next_part(data, start_day, max_characters, table=None, queue_characters=None):
     """What the next run reads: the oldest day from start_day with items no reader has read, plus the owner's
-    links. Returns (day, [items of that day], [links]); the day is None when only links wait."""
+    links. Returns (day, [items of that day], [links]); the day is None when only links wait.
+
+    The pages most likely to matter come first. The queue (`queued`) is touched only when no other item and no
+    link waits, the newest day's first, and at most queue_characters of it."""
     days_root = os.path.join(data, "days")
     finished = finished_keys(data)
     links = waiting_links(data, finished)
-    day_found, items = None, []
+    day_found, items, later = None, [], None
     if os.path.isdir(days_root):
         for day in sorted(n for n in os.listdir(days_root) if DAY_NAME.fullmatch(n) and n >= start_day):
             index = _load(os.path.join(days_root, day, "day", "index.json"))
             if not isinstance(index, dict) or not isinstance(index.get("items"), list):
                 continue
             left = [i for i in index["items"] if isinstance(i, dict) and ("item", day, i.get("item")) not in finished]
-            if left:
-                day_found, items = day, left
+            now = [i for i in left if not queued(i, table)]
+            if now:
+                day_found, items = day, now
                 break
+            if left:
+                later = (day, left)                  # the newest such day stays
     room = max_characters
+    if not items and not links and later:
+        day_found, items = later
+        room = max_characters if queue_characters is None else queue_characters
+    items = sorted(items, key=lambda i: worth_of(i.get("url"), table))       # equal ones keep the day's order
     chosen_links = []
     for name, link in links:               # the owner's own links come first
         size = os.path.getsize(os.path.join(data, "links", name, "page.md"))
@@ -259,6 +286,7 @@ def next_part(data, start_day, max_characters):
             break
         chosen.append(item)
         room -= size
+    chosen.sort(key=lambda i: str(i.get("item")))    # the reader's findings follow the items' order
     return (day_found if chosen else None), chosen, chosen_links
 
 
@@ -286,6 +314,13 @@ def month_spent(data, month):
                 cost = costs.get(role)
                 total += cost if isinstance(cost, int) and not isinstance(cost, bool) else cap
     return total + tests_spent(data, month)
+
+
+def keep_for_the_month(stamp, per_day):
+    """Cents the queue leaves alone: enough for each day of the month still to come."""
+    today = datetime.date(int(stamp[:4]), int(stamp[5:7]), int(stamp[8:10]))
+    after = (today.replace(day=28) + datetime.timedelta(days=4)).replace(day=1)
+    return ((after - today).days - 1) * per_day
 
 
 def tests_spent(data, month):
@@ -419,7 +454,7 @@ def run_part(ctx, run_role, result=None):
     part, out, entries = ctx["part"], ctx["out"], {e["name"]: e for e in ctx["entries"]}
     if result is None:
         result = {}
-    result.update({"costs": {}, "ends": {}, "counts": {}, "problems": [], "reader_read": False, "ran_to_end": False,
+    result.update({"costs": {}, "ends": {}, "counts": {}, "problems": list(result.get("problems") or []), "reader_read": False, "ran_to_end": False,
                    "covered": []})
     try:
         _run_roles(ctx, run_role, result, checks, carry, part, out, entries)
@@ -651,7 +686,11 @@ def main(argv=None):
         if gone:
             print(f"daily: {len(gone)} items and links were left unread by {TRIES} runs and are not sent again "
                   f"(listed in {GIVEN_UP})")
-        day, items, links = next_part(args.data, plan["start_day"], plan["max_characters"])
+        table = _load(os.path.join(os.path.dirname(os.path.abspath(args.plan)), "worth.json"))
+        queue = plan.get("queue") or {"max_characters": 0, "keep_per_day_cents": 0}
+        day, items, links = next_part(args.data, plan["start_day"], plan["max_characters"], table,
+                                      queue["max_characters"])
+        from_queue = bool(items) and not links and all(queued(i, table) for i in items)
         if not items and not links:
             print("daily: nothing waits for the reader")
             print(f"Problem report: {len(gone)} items and links were given up after {TRIES} runs left them unread "
@@ -659,6 +698,13 @@ def main(argv=None):
             return 3 if gone else 0
         stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H%M%SZ")
         spent = month_spent(args.data, stamp[:7])
+        if from_queue:
+            kept = keep_for_the_month(stamp, queue["keep_per_day_cents"])
+            if not queue["max_characters"] or spent + sum(caps.values()) + kept > plan["month_cap_cents"]:
+                print(f"daily: nothing waits for the reader but the queue, and {kept} cents of what is left are kept "
+                      "for the month's other mornings")
+                print("Problem report: none")
+                return 0
         if spent + sum(caps.values()) > plan["month_cap_cents"]:
             print(f"daily: this month's runs cost {spent} cents; this run's caps would pass the month's cap")
             print("Problem report: the month's cap is reached, so nothing was read; the queue waits for next month "
@@ -706,6 +752,15 @@ def main(argv=None):
     ctx = {"part": work, "out": home, "entries": entries, "carry": real_carry(args.master),
            "today": args.today}
     result = {}
+    try:                            # what the watch remembers, written from the repository before every run
+        memory, counts = _module("remember").prepare(client, args.data)
+        for entry in entries:
+            entry["memory"] = memory.get(entry["role"], [])
+        result["memory"] = counts
+        print("memory: " + ", ".join(f"{name} {n} files, {w} written" for name, (n, w) in counts.items()), flush=True)
+    except Exception as error:      # a morning without its memory is still read, and says so
+        result["problems"] = [f"the memory stores could not be brought up to date ({type(error).__name__}), so the "
+                              "agents worked without them"]
     try:
         run_part(ctx, real_runner(client, ids, args.data, args.repo_url, token, [token, api_key]), result)
     except Exception as error:      # what was read so far is kept; the stop is said in the problem report

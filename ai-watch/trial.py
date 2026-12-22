@@ -9,6 +9,9 @@ under `trials/<trial>/`. Each arm of a trial is one way of doing the work:
   reads, `send_back` whether what the checks refuse is told once, `instructions` another text for the agent.
 - kind `chain`: the reader, the judge and the second reader run on the trial's items as in the morning.
 
+With `memory` an arm's agents get memory stores of the trial's own, written from its `answers/`, `open-list.json` and
+`days/` (remember.py).
+
 The caps are set aside under the trial's ceiling and under the month's limit before the first session. The log is
 public: it gets names of arms, counts and cents. Everything else goes to the private repository, under `runs/`.
 
@@ -223,6 +226,10 @@ def main(argv=None):
             for folder in ("day", "places"):
                 shutil.copytree(os.path.join(args.inputs, folder), os.path.join(part, folder))
             entries = entries_of(arm, args.inputs)
+            if arm.get("memory"):                    # what the trial's own answers/ and days/ say, in stores of its own
+                memory, _ = daily._module("remember").prepare(client, args.inputs, " (trial)")
+                for e in entries:
+                    e["memory"] = memory.get(e["role"], [])
             run_role = daily.real_runner(client, ids, args.data, args.repo_url, token, [token, api_key],
                                          prefix=f"trial/{arm['name']}/", test=plan["trial"])
 
