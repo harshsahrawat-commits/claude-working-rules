@@ -176,10 +176,29 @@ class OnceOnly(Base):
 
     def test_a_change_the_owner_refused_is_never_made_and_one_joined_to_an_open_item_still_is(self):
         self.day(change(), change("F02", old=MODELS, new=MODELS + " More.", line=3))
-        item = lambda closed, *names: {"closed": closed, "from": [f"2026-12-23T020000Z/{n}" for n in names]}
-        self.put(self.data, "open-list.json", json.dumps({"items": [item("2026-12-23", "F01"), item("2026-12-23", "F02"), item("", "F02")]}))
+        item = lambda closed, name, how="": {"closed": closed, "how": how, "from": [f"2026-12-23T020000Z/{name}"]}
+        self.put(self.data, "open-list.json", json.dumps({"items": [item("2026-12-23", "F01", "the owner said no"),
+                 item("2026-12-23", "F02", "the same as 2026-12-22T010000Z/F03"), item("", "F02")]}))
         self.assertEqual([d["finding"] for d in self.run_it()], ["F02"])
         self.assertIn(WARN, self.rules())
+
+    def test_a_change_the_owner_refused_is_held_when_a_later_run_finds_it_again_under_another_id(self):
+        self.day(change(), run="2026-12-22T020000Z")
+        self.day(change("F09", new=NEW + " Again."), change("F10", old=MODELS, new=MODELS + " More.", line=3))
+        item = {"closed": "2026-12-22", "outcome": "fix_now", "from": ["2026-12-22T020000Z/F01"], "how": "the owner said no"}
+        self.put(self.data, "open-list.json", json.dumps({"items": [item]}))
+        done = {d["finding"]: d for d in self.run_it()}
+        self.assertEqual((done["F09"]["state"], done["F10"]["state"]), ("held", "changed"))
+        self.assertIn("the owner said no", done["F09"]["why"])
+        self.assertIn(WARN, self.rules())
+
+    def test_a_line_this_program_changed_or_whose_item_was_joined_may_change_again(self):
+        self.day(change(), run="2026-12-22T020000Z")
+        self.day(change("F09"))
+        for how in (apply._load("open_list").CHANGED, "the same as 2026-12-22T010000Z/F02"):
+            item = {"closed": "2026-12-22", "outcome": "fix_now", "from": ["2026-12-22T020000Z/F01"], "how": how}
+            self.put(self.data, "open-list.json", json.dumps({"items": [item]}))
+            self.assertEqual(apply.settled(self.data), {}, how)
 
     def test_a_finding_already_made_or_held_is_never_tried_again(self):
         self.day(change())

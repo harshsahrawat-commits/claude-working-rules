@@ -9,7 +9,8 @@ have moved since the day was read:
   - a line with a written date still carries it, the new line passes the public check, and working-rules.md
     stays under its limit of lines;
   - no other place is left contradicting the new line (agree.py), also not a line of the same words;
-  - a finding whose item on the owner's open list was closed, by a no or otherwise, is never made;
+  - a finding whose item on the owner's open list was closed, by a no or otherwise, is never made, and a later
+    finding that would change the same line of the same file is held;
   - a finding is made whole or not at all, and once: applied.json in the private repository remembers, and a
     commit already here that names the finding counts too, in case that note was lost;
   - the commit's own words pass the public check: what does not (a line for the owner, an address) is left out.
@@ -100,6 +101,27 @@ def waiting(data):
     return sorted(out, key=lambda one: (one[0], any(c.get("action") != "add_after" for c in one[2])))
 
 
+def _lines(change):
+    return change["file"], change["old"].rstrip()
+
+
+def settled(data):
+    """The lines whose change the owner refused or settled another way: {(file, line): how}. A later finding about
+    one of them is held with that reason, whatever its id. An item this program closed, or one joined into
+    another, says no such thing."""
+    items = _json(os.path.join(data, "open-list.json"), {}).get("items") or []
+    how = {name: i["how"] for i in items if i["closed"]
+           and i["how"] != _load("open_list").CHANGED and not i["how"].startswith("the same as ")
+           for name in i["from"]}
+    out, days = {}, os.path.join(data, "days")
+    for day in sorted(os.listdir(days)) if os.path.isdir(days) else []:
+        for run in {name.split("/", 1)[0] for name in how}:
+            for change in _json(os.path.join(days, day, "watch", run, "carry.json"), {}).get("carried") or []:
+                if f"{run}/{change['finding']}" in how:
+                    out[_lines(change)] = how[f"{run}/{change['finding']}"]
+    return out
+
+
 def _attempt(master, data, changes, table, line_reason, max_lines):
     """({file: new text}, why not, contradictions). Nothing is written."""
     texts = {}
@@ -163,7 +185,7 @@ def _words(run, changes):
 
 def run(master, data, today, table, line_reason=None, max_lines=None):
     max_lines = carry.MAX_LINES if max_lines is None else max_lines
-    todo, done = waiting(data), []
+    todo, done, closed = waiting(data), [], settled(data)
     many = {}
     for stamp, _, changes in todo:
         many[stamp] = many.get(stamp, 0) + len(changes)
@@ -174,7 +196,10 @@ def run(master, data, today, table, line_reason=None, max_lines=None):
         if there:
             done.append(dict(entry, state="changed", commit=there, files=sorted({c["file"] for c in changes})))
             continue
-        if _old(stamp, today):
+        before = next((closed[_lines(c)] for c in changes if _lines(c) in closed), None)
+        if before is not None:
+            after, why, left = None, f"a change of the same line was settled before: {before}", []
+        elif _old(stamp, today):
             after, why, left = None, "it waited more than a week, so the page has to be read again", []
         elif many[stamp] > carry.MAX_CHANGES:
             after, why, left = None, f"more changes in one run than the limit of {carry.MAX_CHANGES}, so none is made", []
