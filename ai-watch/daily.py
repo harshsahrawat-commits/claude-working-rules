@@ -279,12 +279,15 @@ def build_day(part, day, items, links, data, part_day):
         file = f"day/items/{number}-link--{name.split('/')[-1][:60]}.md"
         with open(os.path.join(data, "links", name, "page.md"), encoding="utf-8") as f:
             text = f.read()
+        title = " ".join(str(link.get("title") or "").split()) or name.split("/")[-1]
+        why = " ".join(str(link.get("why") or "").split())
         head = [f"Item: {number}", "Source: a link the owner gave", f"URL: {link.get('link', '')}",
-                f"Title: {name.split('/')[-1]}", "Page date: none", "Change: new page"]
+                f"Title: {title}", "Page date: none", "Change: new page"] + \
+               ([f"Why the owner gave it: {why}"] if why else [])
         with open(os.path.join(part, file), "w", encoding="utf-8") as f:
             f.write("\n".join(head) + "\n\n----\n\n" + text)
         listed.append({"item": number, "file": file, "source": "a link the owner gave", "url": link.get("link", ""),
-                       "title": name.split("/")[-1], "page_date": "none", "change": "new page",
+                       "title": title, "why": why, "page_date": "none", "change": "new page",
                        "characters": len(text), "link": name})
     for item in items:
         src = os.path.join(data, "days", day, item["file"])
