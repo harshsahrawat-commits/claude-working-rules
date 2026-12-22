@@ -1,0 +1,171 @@
+"""Tests of the program that makes the watch's changes one by one (apply.py), on a made-up master.
+Run: python3 -m unittest ai-watch/test_apply.py
+"""
+import contextlib
+import importlib.util
+import io
+import json
+import os
+import subprocess
+import tempfile
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+spec = importlib.util.spec_from_file_location("apply_changes", os.path.join(HERE, "apply.py"))
+apply = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(apply)
+
+MODELS = "- **Choose the model for the job, latest generation only (Opus 5.6, Sonnet 5.6)**, and so on."
+WARN = "- **Warn before a sign-in window opens, and say which browser is used.**"
+DATED = "- **Small pull requests, one goal each** (the owner, 7 December 2026)."
+RULES = "\n".join(["# Working rules", "", MODELS, WARN, DATED, ""])
+NEW = "- **Warn before a sign-in window opens, and name the browser and the page.**"
+FACTS = {"dropped": [], "allowed": []}
+
+
+def change(finding="F01", old=WARN, new=NEW, line=4, file="working-rules.md", action="replace"):
+    return {"finding": finding, "file": file, "line": line, "action": action, "old": old, "new": new,
+            "url": "https://example.com/page", "line_for_owner": "The sign-in warning now names the page."}
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.master = os.path.join(self.tmp.name, "master")
+        self.data = os.path.join(self.tmp.name, "data")
+        self.put(self.master, "working-rules.md", RULES)
+        self.put(self.master, "code-review.md", "# Code review\n")
+        self.git("init", "-q", "-b", "main")
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "start")
+
+    def git(self, *args):
+        return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", "-C", self.master, *args],
+                              capture_output=True, text=True, check=True).stdout
+
+    def put(self, root, name, text):
+        path = os.path.join(root, name)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(text)
+
+    def rules(self):
+        with open(os.path.join(self.master, "working-rules.md"), encoding="utf-8") as f:
+            return f.read()
+
+    def day(self, *changes, run="2026-12-23T020000Z"):
+        self.put(self.data, f"days/{run[:10]}/watch/{run}/carry.json", json.dumps({"carried": list(changes)}))
+
+    def run_it(self, line_reason=None, max_lines=None):
+        return apply.run(self.master, self.data, "2026-12-23", FACTS, line_reason, max_lines)
+
+
+class Applied(Base):
+    def test_each_finding_becomes_one_commit_that_names_its_page_and_can_be_undone_alone(self):
+        self.day(change(), change("F02", old=MODELS, new=NEW + " More.", line=3, action="add_after"))
+        done = self.run_it()
+        self.assertEqual([d["state"] for d in done], ["changed", "changed"])
+        log = self.git("log", "--format=%s%n%b", "-2")
+        self.assertIn("https://example.com/page", log)
+        self.assertEqual(self.git("rev-list", "--count", "HEAD").strip(), "3")
+        self.git("revert", "--no-edit", "HEAD")
+        self.assertIn(NEW, self.rules())
+        self.assertNotIn(" More.", self.rules())
+
+    def test_a_line_that_moved_since_the_day_was_read_is_found_by_its_words(self):
+        self.day(change(line=2))
+        self.assertEqual(self.run_it()[0]["state"], "changed")
+        self.assertIn(NEW, self.rules())
+
+    def test_a_line_that_is_gone_or_stands_twice_is_held(self):
+        self.day(change(old="- **Some other line that nobody holds any more.**"))
+        self.assertEqual(self.run_it()[0]["state"], "held")
+        self.put(self.master, "working-rules.md", RULES + WARN + "\n")
+        self.day(change(), run="2026-12-23T030000Z")
+        self.assertEqual(self.run_it()[-1]["state"], "held")
+        self.assertNotIn(NEW, self.rules())
+
+    def test_a_finding_with_two_lines_is_made_whole_or_not_at_all(self):
+        self.day(change(), change(old="gone", new="x", line=9))
+        self.assertEqual(self.run_it()[0]["state"], "held")
+        self.assertEqual(self.rules(), RULES)
+
+    def test_a_change_that_drops_the_owners_date_is_held(self):
+        self.day(change(old=DATED, new="- **Small pull requests, one goal each.**", line=5))
+        self.assertIn("date", self.run_it()[0]["why"])
+        self.assertEqual(self.rules(), RULES)
+
+    def test_a_change_that_would_leave_a_contradiction_behind_is_held(self):
+        self.put(self.master, "code-review.md", "# Code review\n" + WARN + "\n")
+        self.day(change())
+        done = self.run_it()
+        self.assertEqual((done[0]["state"], done[0]["contradictions"][0]["file"]), ("held", "master/code-review.md"))
+        self.assertEqual(self.rules(), RULES)
+
+    def test_a_file_that_is_not_a_shared_rule_file_is_never_touched(self):
+        self.put(self.master, "README.md", WARN + "\n")
+        self.day(change(file="README.md", line=1), change("F02", file="../data/x", line=1))
+        self.assertEqual({d["state"] for d in self.run_it()}, {"held"})
+
+    def test_a_line_that_does_not_pass_the_public_check_is_held(self):
+        self.day(change())
+        self.assertEqual(self.run_it(line_reason=lambda line: "a name" if "page" in line else None)[0]["state"], "held")
+
+    def test_a_file_never_grows_past_its_limit_of_lines(self):
+        self.day(change(action="add_after"))
+        self.assertIn("limit", self.run_it(max_lines={"working-rules.md": 5})[0]["why"])
+
+    def test_more_changes_than_the_days_limit_makes_none(self):
+        self.day(*[change(f"F{n:02d}") for n in range(1, 14)])
+        self.assertEqual({d["state"] for d in self.run_it()}, {"held"})
+        self.assertEqual(self.rules(), RULES)
+
+
+class OnceOnly(Base):
+    def test_a_finding_already_made_or_held_is_never_tried_again(self):
+        self.day(change())
+        first = self.run_it()
+        self.put(self.data, "applied.json", json.dumps(first))
+        self.assertEqual(self.run_it(), [])
+
+    def test_a_run_older_than_a_week_is_left_alone(self):
+        self.day(change(), run="2026-12-10T020000Z")
+        self.assertEqual(self.run_it(), [])
+
+
+class Switch(Base):
+    def main(self, mode):
+        self.day(change())
+        switch = os.path.join(self.tmp.name, "apply.json")
+        self.put(self.tmp.name, "apply.json", json.dumps({"mode": mode}))
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = apply.main(["--master", self.master, "--data", self.data, "--switch", switch, "--day", "2026-12-23"])
+        return code, out.getvalue()
+
+    def test_switched_off_it_changes_nothing_and_says_so(self):
+        code, said = self.main("off")
+        self.assertEqual((code, self.rules()), (0, RULES))
+        self.assertIn("switched off", said)
+
+    def test_a_word_it_does_not_know_stops_it(self):
+        with self.assertRaises(SystemExit):
+            self.main("yes")
+        self.assertEqual(self.rules(), RULES)
+
+    def test_switched_on_it_writes_what_it_did_and_the_public_log_only_counts(self):
+        code, said = self.main("on")
+        self.assertEqual(code, 0)
+        self.assertIn(NEW, self.rules())
+        with open(os.path.join(self.data, "applied.json"), encoding="utf-8") as f:
+            self.assertEqual(json.load(f)[0]["state"], "changed")
+        self.assertEqual(said, "changed: 1 findings; held: 0 findings\n")
+
+    def test_it_ships_switched_off_until_the_owner_answers(self):
+        with open(os.path.join(HERE, "run", "apply.json"), encoding="utf-8") as f:
+            self.assertEqual(json.load(f)["mode"], "off")
+
+
+if __name__ == "__main__":
+    unittest.main()
