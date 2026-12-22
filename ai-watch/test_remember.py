@@ -90,6 +90,9 @@ class Memory(unittest.TestCase):
         self.assertNotIn("Never proven", text)
         self.assertIn(remember.note_name(PAGE)[1:], notes["/index.md"])
 
+    def test_before_the_first_note_the_index_says_there_is_none(self):
+        self.assertEqual(remember.page_notes(self.data), {"/index.md": "# The pages with a note\n\nNone yet.\n"})
+
     def test_the_stores_are_made_once_and_only_what_changed_is_written_again(self):
         self.run_of("2026-12-23T010000Z")
         _, counts = remember.prepare(self.client, self.data)

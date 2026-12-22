@@ -98,14 +98,13 @@ def page_notes(data):
                         f"- {run[:10]}: {_line(f.get('what_changed'))} Outcome: {_line(stands[f['id']].get('outcome'), 40)}.")
     out = {note_name(url): f"# {url}\n\nAlready found on this page, newest first:\n\n" + "\n".join(notes[::-1][:PER_PAGE]) + "\n"
            for url, notes in pages.items()}
-    if out:
-        index = "# The pages with a note\n\n"
-        for url in sorted(pages):
-            line = f"- {url}: {note_name(url)[1:]}\n"
-            if len((index + line).encode("utf-8")) > LIMIT:
-                break
-            index += line
-        out["/index.md"] = index
+    index = "# The pages with a note\n\n" + ("" if out else "None yet.\n")
+    for url in sorted(pages):
+        line = f"- {url}: {note_name(url)[1:]}\n"
+        if len((index + line).encode("utf-8")) > LIMIT:
+            break
+        index += line
+    out["/index.md"] = index
     return out
 
 
