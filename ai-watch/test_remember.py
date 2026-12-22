@@ -79,6 +79,16 @@ class Memory(unittest.TestCase):
         self.assertIn("Nothing changes.", text)
         self.assertNotIn("Still open", text)
 
+    def test_an_answer_with_a_file_of_its_own_is_not_told_a_second_time_from_the_open_list(self):
+        self.put("answers/a.json", {"date": "2026-12-22", "about": "Switching effort inside a session", "words": "keep it",
+                                    "means": "The rule stays.", "item": "run/F84"})
+        self.put("open-list.json", {"items": [{"id": "run/F84", "what": "The rule now covers only the model", "answer": "keep it"},
+                                              {"id": "run/F85", "what": "Try the board", "answer": "no, not now"}]})
+        text = remember.answers(self.data)["/answers.md"]
+        self.assertNotIn("now covers only the model", text)
+        self.assertIn("Switching effort inside a session", text)
+        self.assertIn("no, not now", text)
+
     def test_only_what_a_strict_second_reader_let_stand_becomes_a_note_on_its_page(self):
         self.run_of("2026-12-23T010000Z", what="Kept.")
         self.run_of("2026-12-23T020000Z", said="wrong", what="Refuted.")
