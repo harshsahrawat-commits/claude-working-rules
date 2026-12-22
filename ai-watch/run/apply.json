@@ -1,0 +1,5 @@
+{
+ "about": "The switch for the watch changing the owner's shared rules by itself (ai-watch/apply.py). off: it changes nothing. on: each accepted change becomes one commit here. It stays off until the owner says yes in words or on a card; write who said so and when in `said`. Even then, not before the second reader's checking is made stricter: in the three large runs of 22 December 2026 it repeated the same few sentences and opened few of the pages, so its `stands` proves little yet.",
+ "mode": "off",
+ "said": ""
+}

@@ -1,0 +1,111 @@
+# Looks after the owner's rules once the day has been read. No model runs here.
+#   1. It checks that no two places contradict each other (ai-watch/agree.py) and keeps the list in the private
+#      repository, contradictions.json.
+#   2. It asks whether a project has a database change ready (ai-watch/migration_wait.py); while one does, no
+#      rule changes, because the rules robot would move that project's main under it.
+#   3. When the owner has switched it on (ai-watch/run/apply.json), it makes the changes the day's checks
+#      accepted, one commit each (ai-watch/apply.py), and scans this repository before it pushes them.
+#   4. It carries what the day found into the owner's open list and draws the page the owner reads
+#      (ai-watch/open_list.py: open-list.json and findings.html). A project's morning task publishes that page.
+#
+# A run left to work alone (the owner's rule): it is finished when its lists and the page are in the private repository;
+# it checks itself with its own tests first; it touches only the shared rule files here and those files
+# there; it stops after 15 minutes; its last line is its problem report. It starts when the day has been read
+# and every three hours, so that what had to wait is tried again; what was made or held is never tried twice.
+# A push by this job's own token starts no other workflow, so the rules robot carries the change on its own
+# 15-minute round. If main moved meanwhile, nothing is pushed or noted, and the next round tries again.
+#
+# This log is public: counts and passed or failed, never a page's words, a rule's words or a project's name.
+name: "AI watch: keep the rules in step"
+on:
+  workflow_dispatch:
+  workflow_run:
+    workflows: ["AI watch: read the day"]
+    types: [completed]
+  schedule:
+    - cron: "33 */3 * * *"
+concurrency:
+  group: ai-watch-apply
+  cancel-in-progress: false
+permissions:
+  contents: write
+jobs:
+  apply:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: main
+          fetch-depth: 0     # apply.py looks for a finding's commit in the whole history
+      - name: Test the programs with made-up material
+        run: python3 -m unittest ai-watch/test_agree.py ai-watch/test_apply.py ai-watch/test_carry.py ai-watch/test_migration_wait.py ai-watch/test_open_list.py ai-watch/test_save.py ai-watch/test_snapshot.py
+      - name: Fetch the private repository
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          repository: ${{ github.repository_owner }}/ai-watch
+          token: ${{ secrets.AI_WATCG_GITHUB_TOKEN }}
+          path: data
+          fetch-depth: 0
+      - name: Check that no two places contradict each other
+        run: |
+          python3 ai-watch/snapshot.py --master . --kept data/places-kept --out "$RUNNER_TEMP/snapshot/places"
+          python3 ai-watch/agree.py --places "$RUNNER_TEMP/snapshot/places" --report data/contradictions.json
+          git -C data add contradictions.json
+      - id: app
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2.2.2
+        with:
+          app-id: ${{ secrets.RULES_APP_ID }}
+          private-key: ${{ secrets.RULES_APP_KEY }}
+          owner: ${{ github.repository_owner }}
+          permission-contents: read
+          permission-pull-requests: read
+      - name: Wait while a project has a database change ready
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+        run: |
+          code=0
+          python3 ai-watch/migration_wait.py || code=$?
+          case "$code" in 0) echo "CLEAR=yes" >> "$GITHUB_ENV" ;; 3) echo "CLEAR=no" >> "$GITHUB_ENV" ;; *) exit 1 ;; esac
+      - name: Make the accepted changes, one commit each, when it is switched on
+        if: env.CLEAR == 'yes'
+        run: |
+          before=$(git rev-parse HEAD)
+          python3 ai-watch/apply.py --master . --data data
+          if [ "$(git rev-parse HEAD)" != "$before" ]; then
+            python3 -m unittest scripts/test_public_check.py watch/test_collect.py
+            python3 scripts/public_check.py --scan $(git ls-files)
+            if ! git push --quiet origin HEAD:main; then
+              git fetch --quiet origin main
+              if [ "$(git rev-parse origin/main)" = "$before" ]; then
+                echo "the push was refused although main did not move"
+                exit 1
+              fi
+              echo "main moved meanwhile: nothing was changed, and the next round tries again"
+              git -C data checkout --quiet -- applied.json 2>/dev/null || rm -f data/applied.json
+            fi
+          fi
+          # Saved at once and alone, so that a clash over the open list can never lose the note of a change made.
+          if [ -f data/applied.json ]; then
+            git -C data add applied.json
+            kept=$(bash ai-watch/save.sh data "AI watch: changes noted" "apply-notes-$GITHUB_RUN_ID") || true
+            echo "the note of the changes: $kept"
+            case "$kept" in "saved: "[0-9n]*) ;; *) echo "Problem report: the note of the changes did not reach main of the private repository."; exit 1 ;; esac
+          fi
+      - name: Bring the owner's open list and its page up to date
+        run: |
+          python3 ai-watch/open_list.py --data data
+          git -C data add open-list.json findings.html
+      - name: Keep the lists and the page in the private repository
+        run: |
+          kept=$(bash ai-watch/save.sh data "AI watch: rules checked, open list kept" "apply-lists-$GITHUB_RUN_ID") || true
+          echo "the private repository: $kept"
+          case "$kept" in "saved: "[0-9n]*) echo "Problem report: none" ;; *) echo "Problem report: the lists were not saved."; exit 1 ;; esac
+      - name: Say so when it stopped
+        if: failure()
+        run: |
+          echo "Problem report: the run stopped at the step marked failed above. Rules changed only if that step comes after the one that makes the changes."

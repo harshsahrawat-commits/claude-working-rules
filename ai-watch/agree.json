@@ -1,0 +1,11 @@
+{
+ "about": "What ai-watch/agree.py looks for, so that no two places of the owner's rules say different things. The current models are never written here: they are read from the line of working-rules.md that names them. `dropped` holds rules the owner took back, each with a pattern for its old words; add one when a rule is replaced. `allowed` holds lines that may differ, each with its reason.",
+ "dropped": [
+  {"what": "keeping 15 to 20 percent of the Mac's memory free", "since": "2026-12-22", "pattern": "15 to 20 ?(?:percent|%)|below 15 ?(?:percent|%)"},
+  {"what": "effort above high", "since": "2026-12-08", "pattern": "--effort[ =](?:xhigh|max)\\b|\\bat (?:extra high|xhigh|max) effort\\b|\\bat xhigh\\b|effort(?:Level)?\"?\\s*[:=]\\s*\"?(?:xhigh|max)\\b"}
+ ],
+ "allowed": [
+  {"file": "projects/bAIyo2/CLAUDE.md", "contains": "Per-role model tiering", "why": "the models inside the product, which are the owner's product decision"},
+  {"file": "projects/the-sahrawat-portfolio/CLAUDE.md", "contains": "Harsh's choice of 12 November 2026", "why": "a stricter line the owner chose for this project; asked again before it changes"}
+ ]
+}
