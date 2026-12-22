@@ -105,12 +105,12 @@ def waiting(data):
 
 def _again(change, refused):
     """True when a change asks again for what was refused: the same line replaced, whatever the new words; or
-    much the same line added in the same place. Another addition after that line is a change of its own."""
-    if (change["file"], change["old"].rstrip()) != (refused["file"], refused["old"].rstrip()):
-        return False
+    much the same line added, wherever in the file. Another addition in that place is a change of its own."""
     adds = [c.get("action") == "add_after" for c in (change, refused)]
-    if not all(adds):
-        return adds[0] == adds[1]
+    if change["file"] != refused["file"] or adds[0] != adds[1]:
+        return False
+    if not adds[0]:
+        return change["old"].rstrip() == refused["old"].rstrip()
     words = [re.findall(r"\w+", c["new"].lower()) for c in (change, refused)]
     return difflib.SequenceMatcher(None, *words, autojunk=False).ratio() >= ALIKE
 

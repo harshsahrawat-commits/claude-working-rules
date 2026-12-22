@@ -192,10 +192,10 @@ class OnceOnly(Base):
         self.assertIn("the owner said no", done["F09"]["why"])
         self.assertIn(WARN, self.rules())
 
-    def test_a_refused_added_line_is_held_in_other_words_but_another_line_after_the_same_one_is_made(self):
+    def test_a_refused_added_line_is_held_in_other_words_and_places_but_another_line_after_the_same_one_is_made(self):
         add = lambda finding, new: change(finding, new=new, action="add_after")
         self.day(add("F01", "- **Close the sign-in window when the check is done.**"), run="2026-12-22T020000Z")
-        self.day(add("F08", "- **Always close the sign-in window once the check is done.**"), add("F09", "- **Keep one browser tab for each project.**"))
+        self.day(dict(add("F08", "- **Always close the sign-in window once the check is done.**"), old=MODELS, line=3), add("F09", "- **Keep one browser tab for each project.**"))
         item = {"closed": "2026-12-22", "from": ["2026-12-22T020000Z/F01"], "how": "the owner said no"}
         self.put(self.data, "open-list.json", json.dumps({"items": [item]}))
         self.assertEqual({d["finding"]: d["state"] for d in self.run_it()}, {"F08": "held", "F09": "changed"})
