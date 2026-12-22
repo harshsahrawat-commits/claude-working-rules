@@ -8,7 +8,8 @@
 The agents can only read them. This program writes them, from the private repository, before each run, so the
 repository stays the whole and only record: a store that is lost is written again from it.
 
-  answers/*.json                 one answer a file: {date, about, words, means, url or none}
+  answers/*.json                 one answer a file: {date, about, words, means, url or none}, and
+                                 `item`, the open list's id, when it tells that item's answer more exactly
   open-list.json                 items closed with an `answer` in the owner's words (open_list.py writes it)
   days/<day>/watch/<run>/        the findings and records the second reader let stand
 
@@ -56,9 +57,10 @@ def answers(data):
         doc = _load(os.path.join(home, name)) if name.endswith(".json") else None
         if isinstance(doc, dict) and doc.get("words") and doc.get("date"):
             found.append(doc)
+    told = {doc["item"] for doc in found if isinstance(doc.get("item"), str)}
     listed = _load(os.path.join(data, "open-list.json"))
     for item in (listed or {}).get("items", []) if isinstance(listed, dict) else []:
-        if isinstance(item, dict) and item.get("answer"):
+        if isinstance(item, dict) and item.get("answer") and item.get("id") not in told:
             found.append({"date": item.get("closed_on") or item.get("closed") or "no date", "about": item.get("what"),
                           "words": item["answer"], "means": item.get("how"), "url": item.get("url")})
     found.sort(key=lambda a: str(a["date"]), reverse=True)
