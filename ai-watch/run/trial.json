@@ -1,13 +1,41 @@
 {
   "about": "A trial of the AI watch (ai-watch/trial.py), started by a push of this file to main. `code` is the commit whose programs and agents' instructions are tried; `inputs_ref` is the branch of the private repository that holds trials/<trial>/. ceiling_cents is the most all runs of this trial may cost together.",
-  "trial": "second-1",
-  "code": "8352fe56c911e160608d68b0b1be4c3f17afff23",
+  "trial": "chain-1",
+  "code": "f14fd5cef07c02c5f57594a1f2078e2babea515b",
   "inputs_ref": "claude/project-thread-ndp1y8",
-  "ceiling_cents": 500,
+  "ceiling_cents": 700,
   "arms": [
-    {"name": "before", "kind": "second", "send_back": false, "instructions": {"second": "arms/before.md"},
-     "roles": {"second": {"model": "claude-sonnet-5-6", "effort": "medium", "cap_cents": 120, "minutes": 40, "batch": 1000}}},
-    {"name": "after", "kind": "second",
-     "roles": {"second": {"model": "claude-sonnet-5-6", "effort": "medium", "cap_cents": 300, "minutes": 25, "batch": 20}}}
+    {
+      "name": "morning",
+      "kind": "chain",
+      "memory": true,
+      "roles": {
+        "reader": {
+          "model": "claude-sonnet-5-6",
+          "effort": "medium",
+          "cap_cents": 60,
+          "minutes": 20
+        },
+        "judge": {
+          "model": "claude-sonnet-5-6",
+          "effort": "medium",
+          "cap_cents": 150,
+          "minutes": 30
+        },
+        "second": {
+          "model": "claude-sonnet-5-6",
+          "effort": "medium",
+          "cap_cents": 80,
+          "minutes": 20,
+          "batch": 20
+        },
+        "look": {
+          "model": "claude-opus-5-6",
+          "effort": "high",
+          "cap_cents": 60,
+          "minutes": 20
+        }
+      }
+    }
   ]
 }
