@@ -121,6 +121,24 @@ class Applied(Base):
         self.assertEqual({d["state"] for d in self.run_it()}, {"held"})
         self.assertEqual(self.rules(), RULES)
 
+    def test_a_backlog_of_quiet_days_is_made_the_limit_counts_one_run(self):
+        lines = [f"- **Rule number {n} of the made-up list, long enough to count.**" for n in range(14)]
+        self.put(self.master, "working-rules.md", RULES + "\n".join(lines) + "\n")
+        self.git("commit", "-qam", "more rules")
+        for part, run in ((lines[:7], "2026-12-22T020000Z"), (lines[7:], "2026-12-23T020000Z")):
+            self.day(*[change(f"F{n:02d}", old=line, new=line + " Now.") for n, line in enumerate(part)], run=run)
+        self.assertEqual([d["state"] for d in self.run_it()], ["changed"] * 14)
+
+    def test_a_change_after_which_the_models_can_no_longer_be_read_is_held_and_the_rest_goes_on(self):
+        self.day(change(old=MODELS, new="- **Choose the model for the job.**", line=3), change("F02"))
+        self.assertEqual([d["state"] for d in self.run_it()], ["held", "changed"])
+
+    def test_a_project_the_master_keeps_no_copy_of_counts_as_a_place_too(self):
+        self.put(self.data, "places-kept/projects/school/CLAUDE.md", WARN + "\n")
+        self.day(change())
+        done = self.run_it()
+        self.assertEqual((done[0]["state"], done[0]["contradictions"][0]["file"]), ("held", "projects/school/CLAUDE.md"))
+
 
 class OnceOnly(Base):
     def test_a_finding_already_made_or_held_is_never_tried_again(self):
@@ -129,16 +147,29 @@ class OnceOnly(Base):
         self.put(self.data, "applied.json", json.dumps(first))
         self.assertEqual(self.run_it(), [])
 
-    def test_a_run_older_than_a_week_is_left_alone(self):
+    def test_a_run_older_than_a_week_is_held_and_noted_never_made(self):
         self.day(change(), run="2026-12-10T020000Z")
-        self.assertEqual(self.run_it(), [])
+        done = self.run_it()
+        self.assertEqual(done[0]["state"], "held")
+        self.assertIn("week", done[0]["why"])
+        self.assertEqual(self.rules(), RULES)
+
+    def test_a_fresh_run_that_read_an_old_day_is_not_old(self):
+        self.put(self.data, "days/2026-12-01/watch/2026-12-23T020000Z/carry.json", json.dumps({"carried": [change()]}))
+        self.assertEqual(self.run_it()[0]["state"], "changed")
+
+    def test_a_line_added_before_the_list_was_saved_is_not_added_twice(self):
+        self.day(change(action="add_after"))
+        self.run_it()
+        self.assertEqual(self.run_it()[0]["state"], "held")
+        self.assertEqual(self.rules().count(NEW), 1)
 
 
 class Switch(Base):
-    def main(self, mode):
+    def main(self, mode, said="the owner, in a made-up test"):
         self.day(change())
         switch = os.path.join(self.tmp.name, "apply.json")
-        self.put(self.tmp.name, "apply.json", json.dumps({"mode": mode}))
+        self.put(self.tmp.name, "apply.json", json.dumps({"mode": mode, "said": said}))
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             code = apply.main(["--master", self.master, "--data", self.data, "--switch", switch, "--day", "2026-12-23"])
@@ -162,9 +193,16 @@ class Switch(Base):
             self.assertEqual(json.load(f)[0]["state"], "changed")
         self.assertEqual(said, "changed: 1 findings; held: 0 findings\n")
 
-    def test_it_ships_switched_off_until_the_owner_answers(self):
+    def test_it_is_only_ever_on_with_the_owners_answer_written_beside_it(self):
         with open(os.path.join(HERE, "run", "apply.json"), encoding="utf-8") as f:
-            self.assertEqual(json.load(f)["mode"], "off")
+            switch = json.load(f)
+        self.assertIn(switch["mode"], ("off", "on"))
+        self.assertTrue(switch["mode"] == "off" or switch["said"].strip())
+
+    def test_switched_on_without_the_owners_answer_it_stops(self):
+        with self.assertRaises(SystemExit):
+            self.main("on", said=" ")
+        self.assertEqual(self.rules(), RULES)
 
 
 if __name__ == "__main__":

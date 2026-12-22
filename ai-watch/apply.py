@@ -4,7 +4,7 @@ daily.py only reports: each run leaves carry.json in the private repository, wit
 change. This program makes them in a checkout of the master, under the same guards again, because the files may
 have moved since the day was read:
 
-  - ai-watch/run/apply.json says "on" (it ships "off"; only the owner's yes changes it);
+  - ai-watch/run/apply.json says "on" and holds the owner's yes (it ships "off");
   - the file is one of the shared rule files, and the old line stands there word for word, exactly once;
   - a line with a written date still carries it, the new line passes the public check, and working-rules.md
     stays under its limit of lines;
@@ -57,35 +57,41 @@ def _write(path, text):
         f.write(text)
 
 
-def places(master):
-    """The rule files the master holds, by the names the snapshot gives them."""
+def places(master, data):
+    """The rule files the snapshot would hold, by its names: the master's, and the kept ones it has no copy of."""
     snapshot, texts = _load("snapshot"), {}
+    kept = agree.read(os.path.join(data, "places-kept"))
     for source, name in snapshot.FROM_MASTER:
         texts[name] = carry._read(master, source)
     projects = os.path.join(master, "projects")
     for name in sorted(os.listdir(projects)) if os.path.isdir(projects) else []:
         texts[f"projects/{name}/CLAUDE.md"] = carry._read(projects, os.path.join(name, "CLAUDE.md"))
-    return {name: text for name, text in texts.items() if text is not None}
+    held = {name: text for name, text in texts.items() if text is not None}
+    return dict({name: text for name, text in kept.items() if name not in texts}, **held)
 
 
-def waiting(data, today):
+def _old(run, today):
+    """A run's age counts from the day it ran, not from the day of the pages it read."""
+    return datetime.date.fromisoformat(run[:10]) < datetime.date.fromisoformat(today) - datetime.timedelta(days=DAYS)
+
+
+def waiting(data):
     """The changes not yet made or held: [(run, finding, its changes)], oldest run first."""
     seen = {(d["run"], d["finding"]) for d in _json(os.path.join(data, "applied.json"), [])}
-    first = (datetime.date.fromisoformat(today) - datetime.timedelta(days=DAYS)).isoformat()
     out, days = [], os.path.join(data, "days")
     for day in sorted(os.listdir(days)) if os.path.isdir(days) else []:
         watch = os.path.join(days, day, "watch")
-        for run in sorted(os.listdir(watch)) if day >= first and os.path.isdir(watch) else []:
+        for run in sorted(os.listdir(watch)) if os.path.isdir(watch) else []:
             if not RUN.fullmatch(run):
                 continue
             findings = {}
             for change in _json(os.path.join(watch, run, "carry.json"), {}).get("carried") or []:
                 findings.setdefault(change["finding"], []).append(change)
             out += [(run, fid, changes) for fid, changes in findings.items() if (run, fid) not in seen]
-    return out
+    return sorted(out, key=lambda one: one[0])
 
 
-def _attempt(master, changes, table, line_reason, max_lines):
+def _attempt(master, data, changes, table, line_reason, max_lines):
     """({file: new text}, why not, contradictions). Nothing is written."""
     texts = {}
     for change in changes:
@@ -103,15 +109,20 @@ def _attempt(master, changes, table, line_reason, max_lines):
         why = carry._guard(change, change["file"], lines, line_reason)
         if why:
             return None, why, []
+        if change.get("action") == "add_after" and [x.rstrip() for x in lines[at[0]:at[0] + 1]] == [change["new"].rstrip()]:
+            return None, f"the new line already stands in {change['file']}", []
         moved[change["file"]].append(change)
     after = {name: "\n".join(carry._apply(texts[name].split("\n"), moved[name])) for name in texts}
     for name, limit in max_lines.items():
         if name in after and after[name].count("\n") > limit and after[name].count("\n") > texts[name].count("\n"):
             return None, f"{name} would grow past its limit of {limit} lines", []
-    before = places(master)
+    before = places(master, data)
     then = dict(before, **{f"master/{name}": text for name, text in after.items()})
     replaced = [c["old"] for c in changes if c.get("action", "replace") != "add_after"]
-    left = agree.introduced(before, then, replaced, table)
+    try:
+        left = agree.introduced(before, then, replaced, table)
+    except agree.Broken as error:
+        return None, str(error), []
     if left:
         return None, "another place would then say something else", left
     return after, None, []
@@ -126,15 +137,19 @@ def _words(run, changes):
 
 def run(master, data, today, table, line_reason=None, max_lines=None):
     max_lines = carry.MAX_LINES if max_lines is None else max_lines
-    todo, done = waiting(data, today), []
-    too_many = sum(len(changes) for _, _, changes in todo) > carry.MAX_CHANGES
+    todo, done = waiting(data), []
+    many = {}
+    for stamp, _, changes in todo:
+        many[stamp] = many.get(stamp, 0) + len(changes)
     for stamp, finding, changes in todo:
         entry = {"run": stamp, "finding": finding, "day": today, "url": changes[0].get("url", ""),
                  "line": changes[0].get("line_for_owner", "")}
-        if too_many:
-            after, why, left = None, f"more changes than the limit of {carry.MAX_CHANGES}, so none is made", []
+        if _old(stamp, today):
+            after, why, left = None, "it waited more than a week, so the page has to be read again", []
+        elif many[stamp] > carry.MAX_CHANGES:
+            after, why, left = None, f"more changes in one run than the limit of {carry.MAX_CHANGES}, so none is made", []
         else:
-            after, why, left = _attempt(master, changes, table, line_reason, max_lines)
+            after, why, left = _attempt(master, data, changes, table, line_reason, max_lines)
         if after is None:
             done.append(dict(entry, state="held", why=why, contradictions=left))
             continue
@@ -156,11 +171,14 @@ def main(argv=None):
     ap.add_argument("--switch", default=os.path.join(HERE, "run", "apply.json"))
     ap.add_argument("--day", default=datetime.datetime.now(datetime.timezone.utc).date().isoformat())
     args = ap.parse_args(argv)
-    mode = _json(args.switch, {}).get("mode")
+    switch = _json(args.switch, {})
+    mode = switch.get("mode")
     if mode not in ("off", "on"):
         raise SystemExit("apply: the switch says neither on nor off")
+    if mode == "on" and not str(switch.get("said") or "").strip():
+        raise SystemExit("apply: the switch is on without the owner's answer beside it")
     if mode == "off":
-        print(f"switched off: {len(waiting(args.data, args.day))} findings with changes wait, nothing is changed")
+        print(f"switched off: {len(waiting(args.data))} findings with changes wait, nothing is changed")
         return 0
     public = _load("public_check", os.path.join(os.path.dirname(HERE), "scripts"))
     prints = public.load_fingerprints([])

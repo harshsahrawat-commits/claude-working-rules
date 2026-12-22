@@ -41,6 +41,11 @@ class Contradictions(unittest.TestCase):
     def test_the_old_model_before_the_history_words_is_still_found(self):
         self.assertEqual(len(found({SITE: "Use Opus 5.5 at high, in place of Opus 5 at high."})), 1)
 
+    def test_an_old_model_later_in_a_line_that_also_tells_the_history_is_still_found(self):
+        for line in ("Opus 5.6 (22 December 2026, in place of Opus 5.4): a model weaker than Opus 5.5 never takes its place.",
+                     "Every job moved from Opus 5.4 to Opus 5.5."):
+            self.assertEqual(len(found({SITE: line})), 1, line)
+
     def test_a_model_family_the_shared_rules_do_not_name_is_left_alone(self):
         self.assertEqual(found({SITE: "Try Mythos 5 once."}), [])
 

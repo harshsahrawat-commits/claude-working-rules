@@ -9,11 +9,14 @@ would have to run again. So a change of the watch waits (the plan the owner appr
   - while a draft's migration has begun its push to production, as the project's own job says in a comment;
   - while the project cannot be read: not knowing is a reason to wait.
 
+The projects are those the robot copies into (scripts/sync.sh): every repository its GitHub App reaches that
+holds docs/working-rules.md, and those projects/projects.json names.
+
 A pull request from someone else's copy of the repository never counts, so a stranger cannot hold the watch.
 
   GH_TOKEN=... python3 ai-watch/migration_wait.py [--repos owner/name ...]
 
-With no --repos it reads projects/projects.json. Exit code 0: clear. 3: wait. The log is public, so it prints
+With no --repos it asks GitHub which projects those are. Exit code 0: clear. 3: wait. The log is public, so it prints
 counts and reasons, never a repository's or a migration's name. Tests: ai-watch/test_migration_wait.py.
 """
 import argparse
@@ -30,10 +33,14 @@ JOB = "github-actions[bot]"
 PUSH_BEGAN = ("Promote migration: `", "Promote migration pushed", "Promote migration failed during")
 
 
+class NotThere(RuntimeError):
+    pass
+
+
 def github(path):
     out = subprocess.run(["gh", "api", path], capture_output=True, text=True)
     if out.returncode != 0:
-        raise RuntimeError("GitHub did not answer")
+        raise (NotThere if "HTTP 404" in out.stderr else RuntimeError)("GitHub did not answer")
     return json.loads(out.stdout)
 
 
@@ -69,20 +76,35 @@ def waits(repo, get=github):
     return reasons
 
 
-def joined():
+def joined(get=github):
+    """Every project a changed rule reaches."""
     with open(os.path.join(ROOT, "projects", "projects.json"), encoding="utf-8") as f:
-        return [p["repo"] for p in json.load(f)["repositories"]]
+        repos = {p["repo"] for p in json.load(f)["repositories"]}
+    reached = _all(lambda path: get(path)["repositories"], "installation/repositories")
+    for repo in (r["full_name"] for r in reached if not r.get("archived")):
+        try:
+            get(f"repos/{repo}/contents/docs/working-rules.md")
+            repos.add(repo)
+        except NotThere:
+            pass
+    return sorted(repos)
 
 
 def main(argv=None, get=github):
     ap = argparse.ArgumentParser()
     ap.add_argument("--repos", nargs="+")
-    repos = ap.parse_args(argv).repos or joined()
-    reasons = []
+    repos, reasons = ap.parse_args(argv).repos, []
+    unread = (RuntimeError, KeyError, TypeError, AttributeError, ValueError, OSError)
+    if not repos:
+        try:
+            repos = joined(get)
+        except unread:
+            print("wait: the list of projects could not be read")
+            return 3
     for repo in repos:
         try:
             reasons += waits(repo, get)
-        except (RuntimeError, KeyError, TypeError, AttributeError, ValueError, OSError):
+        except unread:
             reasons.append("a project could not be read")
     if reasons:
         print(f"wait: {len(reasons)} reasons in {len(repos)} projects: " + "; ".join(sorted(set(reasons))))

@@ -5,9 +5,11 @@
 #      rule changes, because the rules robot would move that project's main under it.
 #   3. When the owner has switched it on (ai-watch/run/apply.json), it makes the changes the day's checks
 #      accepted, one commit each (ai-watch/apply.py), and scans this repository before it pushes them.
+#   4. It carries what the day found into the owner's open list and draws the page the owner reads
+#      (ai-watch/open_list.py: open-list.json and findings.html). A project's morning task publishes that page.
 #
-# A run left to work alone (the owner's rule): it is finished when its two lists are in the private repository;
-# it checks itself with its own tests first; it touches only the shared rule files here and those two lists
+# A run left to work alone (the owner's rule): it is finished when its lists and the page are in the private repository;
+# it checks itself with its own tests first; it touches only the shared rule files here and those files
 # there; it stops after 15 minutes; its last line is its problem report. It starts when the day has been read
 # and every three hours, so that what had to wait is tried again; what was made or held is never tried twice.
 # A push by this job's own token starts no other workflow, so the rules robot carries the change on its own
@@ -40,7 +42,7 @@ jobs:
         with:
           ref: main
       - name: Test the programs with made-up material
-        run: python3 -m unittest ai-watch/test_agree.py ai-watch/test_apply.py ai-watch/test_carry.py ai-watch/test_migration_wait.py ai-watch/test_save.py ai-watch/test_snapshot.py
+        run: python3 -m unittest ai-watch/test_agree.py ai-watch/test_apply.py ai-watch/test_carry.py ai-watch/test_migration_wait.py ai-watch/test_open_list.py ai-watch/test_save.py ai-watch/test_snapshot.py
       - name: Fetch the private repository
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -74,14 +76,24 @@ jobs:
           before=$(git rev-parse HEAD)
           python3 ai-watch/apply.py --master . --data data
           if [ "$(git rev-parse HEAD)" != "$before" ]; then
+            python3 -m unittest scripts/test_public_check.py watch/test_collect.py
             python3 scripts/public_check.py --scan $(git ls-files)
             if ! git push --quiet origin HEAD:main; then
+              git fetch --quiet origin main
+              if [ "$(git rev-parse origin/main)" = "$before" ]; then
+                echo "the push was refused although main did not move"
+                exit 1
+              fi
               echo "main moved meanwhile: nothing was changed, and the next round tries again"
               git -C data checkout --quiet -- applied.json 2>/dev/null || rm -f data/applied.json
             fi
           fi
           if [ -f data/applied.json ]; then git -C data add applied.json; fi
-      - name: Keep the two lists in the private repository
+      - name: Bring the owner's open list and its page up to date
+        run: |
+          python3 ai-watch/open_list.py --data data
+          git -C data add open-list.json findings.html
+      - name: Keep the lists and the page in the private repository
         run: |
           kept=$(bash ai-watch/save.sh data "AI watch: rules checked, changes noted") || true
           echo "the private repository: $kept"

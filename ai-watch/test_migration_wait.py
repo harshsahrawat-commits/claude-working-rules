@@ -108,10 +108,25 @@ class Program(unittest.TestCase):
         self.assertNotIn("school", said)
         self.assertNotIn("add_house", said)
 
-    def test_with_no_project_named_it_reads_the_projects_this_master_copies(self):
-        self.assertTrue(mw.joined())
-        with self.assertRaises(SystemExit):
-            mw.main(["--repos"], get=github())
+    def test_with_no_project_named_it_looks_at_every_project_the_robot_copies_into(self):
+        def get(path):
+            if path.startswith("installation/repositories"):
+                return {"repositories": [{"full_name": "owner/joined"}, {"full_name": "owner/not-joined"},
+                                         {"full_name": "owner/put-away", "archived": True}]}
+            if path == "repos/owner/joined/contents/docs/working-rules.md":
+                return {"name": "working-rules.md"}
+            raise mw.NotThere("no")
+        repos = mw.joined(get)
+        self.assertIn("owner/joined", repos)
+        self.assertFalse({"owner/not-joined", "owner/put-away"} & set(repos))
+        self.assertGreater(len(repos), 1)
+
+    def test_when_the_list_of_projects_cannot_be_read_it_waits(self):
+        def broken(path):
+            raise RuntimeError("no")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(mw.main([], get=broken), 3)
 
 
 if __name__ == "__main__":

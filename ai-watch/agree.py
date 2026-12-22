@@ -26,7 +26,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 RULES = "master/working-rules.md"
 NAMED = re.compile(r"latest generation only \(([^)]*)\)")
 MODEL = re.compile(r"\b(Opus|Sonnet|Haiku|Fable) (\d+(?:\.\d+)?)\b|\bclaude-(opus|sonnet|haiku|fable)-(\d+)(?:-(\d)(?!\d))?")
-HISTORY = re.compile(r"\b(?:in place of|instead of|moved [^.;]*? from|replaced|came after)\b")
+HISTORY = re.compile(r"\b(?:in place of|instead of|moved\b[^.;]*?\bfrom|replaced|came after)\b")
 LONG_ENOUGH = 40
 
 
@@ -57,9 +57,11 @@ def named(texts):
 
 
 def _is_history(line, at):
-    """True when the model stands after words that tell what was before, in the same sentence."""
+    """True when words that tell what was before stand right before the model. A comma, a bracket, a colon or
+    "to" ends what they speak of, so a second model later in the sentence is read as today's."""
     sentence = re.split(r"(?<=[.;])\s", line[:at])[-1]
-    return bool(HISTORY.search(sentence))
+    said = list(HISTORY.finditer(sentence))
+    return bool(said) and not re.search(r"[),:]|\bto\b", sentence[said[-1].end():])
 
 
 def contradictions(texts, table):
