@@ -9,7 +9,10 @@ have moved since the day was read:
   - a line with a written date still carries it, the new line passes the public check, and working-rules.md
     stays under its limit of lines;
   - no other place is left contradicting the new line (agree.py), also not a line of the same words;
-  - a finding is made whole or not at all, and once: applied.json in the private repository remembers.
+  - a finding whose item on the owner's open list was closed, by a no or otherwise, is never made;
+  - a finding is made whole or not at all, and once: applied.json in the private repository remembers, and a
+    commit already here that names the finding counts too, in case that note was lost;
+  - the commit's own words pass the public check: what does not (a line for the owner, an address) is left out.
 
 It commits and never pushes: the job (.github/workflows/ai-watch-apply.yml) first waits while a project has a
 migration ready (migration_wait.py) and pushes only what it has scanned. Undo one change with `git revert`.
@@ -76,8 +79,12 @@ def _old(run, today):
 
 
 def waiting(data):
-    """The changes not yet made or held: [(run, finding, its changes)], oldest run first."""
+    """The changes not yet made or held: [(run, finding, its changes)], oldest run first. What was closed on the
+    owner's list (the owner said no, or it was settled another way) is never made."""
     seen = {(d["run"], d["finding"]) for d in _json(os.path.join(data, "applied.json"), [])}
+    items = _json(os.path.join(data, "open-list.json"), {}).get("items") or []
+    still = {name for i in items if not i["closed"] for name in i["from"]}
+    seen |= {tuple(name.split("/", 1)) for i in items if i["closed"] for name in i["from"] if name not in still}
     out, days = [], os.path.join(data, "days")
     for day in sorted(os.listdir(days)) if os.path.isdir(days) else []:
         watch = os.path.join(days, day, "watch")
@@ -88,7 +95,9 @@ def waiting(data):
             for change in _json(os.path.join(watch, run, "carry.json"), {}).get("carried") or []:
                 findings.setdefault(change["finding"], []).append(change)
             out += [(run, fid, changes) for fid, changes in findings.items() if (run, fid) not in seen]
-    return sorted(out, key=lambda one: one[0])
+    # Within a run the findings that only add lines go first: another finding of the run may replace the line
+    # they follow, and both were worked out on the same old file.
+    return sorted(out, key=lambda one: (one[0], any(c.get("action") != "add_after" for c in one[2])))
 
 
 def _attempt(master, data, changes, table, line_reason, max_lines):
@@ -128,9 +137,26 @@ def _attempt(master, data, changes, table, line_reason, max_lines):
     return after, None, []
 
 
+def _made(master, run, finding):
+    """The commit that made this finding, when it is here already."""
+    log = subprocess.run(["git", "-C", master, "log", "-1", "--format=%H", "--fixed-strings", f"--grep=(run {run}, {finding})"],
+                         check=True, capture_output=True, text=True)
+    return log.stdout.strip()
+
+
+def _fit_words(run, changes, line_reason):
+    """The commit's message, fit for this public history: without the owner's line, then also without the
+    address, when they do not pass. None when it still does not pass."""
+    for without in ({}, {"line_for_owner": ""}, {"line_for_owner": "", "url": ""}):
+        text = _words(run, [dict(c, **without) for c in changes])
+        if not line_reason or not any(line_reason(line) for line in text.split("\n")):
+            return text
+    return None
+
+
 def _words(run, changes):
     lines = [f"AI watch: {changes[0]['line_for_owner'] or 'a rule brought up to date'}"[:200].split("\n")[0], "",
-             f"From {changes[0]['url']} (run {run}, {changes[0]['finding']}).", ""]
+             f"From {changes[0]['url'] or 'a page the owner gave'} (run {run}, {changes[0]['finding']}).", ""]
     lines += [f"- {c['file']}: {c.get('action', 'replace')}" for c in changes]
     return "\n".join(lines + ["", "Undo this one alone with git revert."])
 
@@ -144,20 +170,24 @@ def run(master, data, today, table, line_reason=None, max_lines=None):
     for stamp, finding, changes in todo:
         entry = {"run": stamp, "finding": finding, "day": today, "url": changes[0].get("url", ""),
                  "line": changes[0].get("line_for_owner", "")}
+        there = _made(master, stamp, finding)
+        if there:
+            done.append(dict(entry, state="changed", commit=there, files=sorted({c["file"] for c in changes})))
+            continue
         if _old(stamp, today):
             after, why, left = None, "it waited more than a week, so the page has to be read again", []
         elif many[stamp] > carry.MAX_CHANGES:
             after, why, left = None, f"more changes in one run than the limit of {carry.MAX_CHANGES}, so none is made", []
         else:
             after, why, left = _attempt(master, data, changes, table, line_reason, max_lines)
+        words = _fit_words(stamp, changes, line_reason)
+        if after is not None and words is None:
+            after, why = None, "the words of its commit do not pass the public check"
         if after is None:
             done.append(dict(entry, state="held", why=why, contradictions=left))
             continue
-        # A finding whose owner's line itself is not fit for this public history gets plain words instead.
-        if line_reason and any(line_reason(line) for line in _words(stamp, changes).split("\n")):
-            changes = [dict(c, line_for_owner="") for c in changes]
         carry.write(master, after)
-        subprocess.run(["git", *AUTHOR, "-C", master, "commit", "--quiet", "-m", _words(stamp, changes), "--", *sorted(after)],
+        subprocess.run(["git", *AUTHOR, "-C", master, "commit", "--quiet", "-m", words, "--", *sorted(after)],
                        check=True, capture_output=True)
         commit = subprocess.run(["git", "-C", master, "rev-parse", "HEAD"], check=True, capture_output=True, text=True)
         done.append(dict(entry, state="changed", commit=commit.stdout.strip(), files=sorted(after)))

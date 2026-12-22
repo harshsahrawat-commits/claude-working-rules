@@ -41,6 +41,7 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           ref: main
+          fetch-depth: 0     # apply.py looks for a finding's commit in the whole history
       - name: Test the programs with made-up material
         run: python3 -m unittest ai-watch/test_agree.py ai-watch/test_apply.py ai-watch/test_carry.py ai-watch/test_migration_wait.py ai-watch/test_open_list.py ai-watch/test_save.py ai-watch/test_snapshot.py
       - name: Fetch the private repository
@@ -88,14 +89,20 @@ jobs:
               git -C data checkout --quiet -- applied.json 2>/dev/null || rm -f data/applied.json
             fi
           fi
-          if [ -f data/applied.json ]; then git -C data add applied.json; fi
+          # Saved at once and alone, so that a clash over the open list can never lose the note of a change made.
+          if [ -f data/applied.json ]; then
+            git -C data add applied.json
+            kept=$(bash ai-watch/save.sh data "AI watch: changes noted" "apply-notes-$GITHUB_RUN_ID") || true
+            echo "the note of the changes: $kept"
+            case "$kept" in "saved: "[0-9n]*) ;; *) echo "Problem report: the note of the changes did not reach main of the private repository."; exit 1 ;; esac
+          fi
       - name: Bring the owner's open list and its page up to date
         run: |
           python3 ai-watch/open_list.py --data data
           git -C data add open-list.json findings.html
       - name: Keep the lists and the page in the private repository
         run: |
-          kept=$(bash ai-watch/save.sh data "AI watch: rules checked, changes noted") || true
+          kept=$(bash ai-watch/save.sh data "AI watch: rules checked, open list kept" "apply-lists-$GITHUB_RUN_ID") || true
           echo "the private repository: $kept"
           case "$kept" in "saved: "[0-9n]*) echo "Problem report: none" ;; *) echo "Problem report: the lists were not saved."; exit 1 ;; esac
       - name: Say so when it stopped

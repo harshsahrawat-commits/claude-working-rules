@@ -64,6 +64,15 @@ def _is_history(line, at):
     return bool(said) and not re.search(r"[),:]|\bto\b", sentence[said[-1].end():])
 
 
+def _holds(pattern, line):
+    """True when the line sets the dropped rule. A line that forbids it ("never pass --effort max") does not."""
+    for m in re.finditer(pattern, line, re.I):
+        clause = re.split(r"[.;:,]\s", line[:m.start()])[-1]
+        if not re.search(r"\b(?:never|not|don't)\b", clause, re.I):
+            return True
+    return False
+
+
 def contradictions(texts, table):
     """Every line that says otherwise than the rules today: file, line, its words, and what is wrong."""
     current, out = named(texts), []
@@ -76,7 +85,7 @@ def contradictions(texts, table):
                      for family, version, at in _models(line)
                      if family in current and version != current[family] and not _is_history(line, at)}
             wrong |= {f"still holds a rule dropped on {d['since']}: {d['what']}"
-                      for d in table["dropped"] if re.search(d["pattern"], line)}
+                      for d in table["dropped"] if _holds(d["pattern"], line)}
             out += [{"file": file, "line": number, "words": line.strip(), "what": what} for what in sorted(wrong)]
     return out
 

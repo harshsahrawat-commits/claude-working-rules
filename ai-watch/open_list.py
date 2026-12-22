@@ -7,6 +7,8 @@ out of sight, so a date to keep or a page to look at again would be forgotten. T
     list (open-list.json) and stays there until it is closed with the reason;
   - what touches a product is only told: it leaves the list by itself after a week;
   - the same thing found again joins the item already there; it does not become a second one;
+  - where the second reader calls a record wrong, it is looked at again later with both reasons, whatever the
+    judge said; a date the judge found stays. A record the second reader never judged says so;
   - what is not for us, or already followed, is only counted.
 
 It changes no rule and no model runs here. It also draws findings.html, the page published for the owner.
@@ -30,6 +32,9 @@ RUN = re.compile(r"\d{4}-\d{2}-\d{2}T\d{6}Z(?:-\d)?")
 KEPT = ("fix_now", "try_first", "do_by_a_date", "look_again_later", "told_to_you")
 COUNTED = ("already_followed", "not_for_us")
 TOLD_DAYS = 7
+CHANGED = "the rule was changed"
+AGAIN_DAYS = 7                                  # when two readers disagree, look again after a week
+HERE = os.path.dirname(os.path.abspath(__file__))
 
 
 class Refused(Exception):
@@ -59,21 +64,27 @@ def _runs(data):
 
 
 def _found(run, folder):
-    """The run's accepted records as items, with the outcome the owner was given (the two readers together)."""
+    """The run's accepted records as items, with what the two readers say together."""
     accepted = os.path.join(folder, "accepted")
-    lines = {x["finding"]: x for x in _json(os.path.join(folder, "for-the-owner.json"), [])}
+    verdicts = {v["finding"]: v for v in _json(os.path.join(folder, "accepted-verdicts.json"), {}).get("verdicts") or []}
     for name in sorted(os.listdir(accepted)) if os.path.isdir(accepted) else []:
-        if not (name.startswith("record-") and name.endswith(".json")):
+        if not (name.startswith(("record-", "misfiled-record-")) and name.endswith(".json")):
             continue
         r = _json(os.path.join(accepted, name), {})
-        told = lines.get(r["finding"], {})
-        yield {"id": f"{run}/{r['finding']}", "what": told.get("line") or r.get("line_for_owner", ""),
-               "outcome": told.get("outcome") or r["outcome"], "url": r.get("url", ""),
-               "by_date": r.get("by_date", ""), "look_again_on": told.get("look_again_on") or r.get("look_again_on", ""),
-               "settles": r.get("settles", ""),
+        verdict = verdicts.get(r["finding"])
+        wrong = bool(verdict) and verdict["verdict"] != "stands"
+        outcome, again, why = r["outcome"], r.get("look_again_on", ""), ""
+        if wrong:
+            why = f"The judge said \"{outcome.replace('_', ' ')}\": {r.get('reason') or 'no reason given'} The second reader " \
+                  f"said \"{str(verdict.get('should_be') or 'wrong').replace('_', ' ')}\": {verdict.get('what_is_wrong', '')}"
+            if outcome != "do_by_a_date":
+                outcome = "look_again_later"
+                again = again or (_day(run[:10]) + datetime.timedelta(days=AGAIN_DAYS)).isoformat()
+        yield {"id": f"{run}/{r['finding']}", "what": r.get("line_for_owner", ""),
+               "outcome": outcome, "url": r.get("url", ""),
+               "by_date": r.get("by_date", ""), "look_again_on": again, "settles": r.get("settles", ""),
                "do": [c.get("do") or c.get("new") or "" for c in r.get("changes") or []],
-               "readers_agree": told.get("second_reader") == "stands" and not told.get("judge_outcome"),
-               "why_not": told.get("second_reason", "")}
+               "readers_agree": not wrong, "unchecked": verdict is None, "why_not": why}
 
 
 def _same(a, b):
@@ -83,6 +94,26 @@ def _same(a, b):
     if a["outcome"] == "look_again_later" and a["settles"]:
         return (a["settles"], a["look_again_on"]) == (b["settles"], b["look_again_on"])
     return (a["url"], a["what"], a["by_date"]) == (b["url"], b["what"], b["by_date"])
+
+
+def _merge(there, one):
+    """What a second item adds to the first: its work, its source and what the second reader said."""
+    there["do"] += [w for w in one["do"] if w and w not in there["do"]]
+    known = [there["url"], *there.setdefault("sources", [])]
+    there["sources"] += [u for u in [one["url"], *one.get("sources", [])] if u and u not in known]
+    there["readers_agree"] = there["readers_agree"] and one["readers_agree"]
+    there["unchecked"] = bool(there.get("unchecked") and one.get("unchecked"))
+    there["why_not"] = there["why_not"] or one["why_not"]
+
+
+def _left(data, name):
+    """What a finding asks of places the watch does not change itself: a project's own file, or the Mac."""
+    run, finding = name.split("/", 1)
+    report = _json(os.path.join(data, "days", run[:10], "watch", run, "carry.json"), {})
+    if not report:                               # a run may stand under the day of the pages it read
+        report = next((_json(os.path.join(folder, "carry.json"), {}) for r, folder in _runs(data) if r == run), {})
+    return [f"{c.get('place') or c.get('file')}: {c.get('do') or c.get('new') or c.get('action')}"
+            for c in report.get("for_threads") or [] if c["finding"] == finding]
 
 
 def update(state, data, today):
@@ -107,17 +138,24 @@ def update(state, data, today):
                 there["from"].append(one["id"])
                 if one["what"] != there["what"] and one["what"] not in there["also"]:
                     there["also"].append(one["what"])
-                there["readers_agree"] = there["readers_agree"] and one["readers_agree"]
+                _merge(there, one)
             else:
                 items.append(dict(one, **{"from": [one["id"]], "also": [], "opened": run[:10], "closed": "",
                                           "how": "", "answer": ""}))
     made = {f"{a['run']}/{a['finding']}": a for a in _json(os.path.join(data, "applied.json"), [])
             if a["state"] == "changed"}
+    held = {f"{a['run']}/{a['finding']}": a["why"] for a in _json(os.path.join(data, "applied.json"), [])
+            if a["state"] == "held"}
     for item in items:
         if item["closed"]:
             continue
-        if item["outcome"] == "fix_now" and any(i in made for i in item["from"]):
-            item.update(closed=today, how="the rule was changed")
+        item["held"] = next((held[i] for i in item["from"] if i in held), "")
+        if item["outcome"] == "fix_now" and any(i in made for i in item["from"]) and not item.get("part_done"):
+            left = [w for i in item["from"] for w in _left(data, i)]
+            if left:
+                item.update(part_done=today, do=left)
+            else:
+                item.update(closed=today, how=CHANGED)
         if item["outcome"] == "told_to_you" and _day(item["opened"]) + datetime.timedelta(days=TOLD_DAYS) < _day(today):
             item.update(closed=today, how="told")
     state["updated"] = today
@@ -141,16 +179,20 @@ def join(state, name, into, today):
     one, other = _one(state, name), _one(state, into)
     if one is other:
         raise Refused("an item cannot join itself")
+    if [one[k] for k in ("outcome", "by_date", "look_again_on")] != [other[k] for k in ("outcome", "by_date", "look_again_on")]:
+        raise Refused("the two have another date or another kind, so joining would lose one; close one with its reason")
     other["from"] += [i for i in one["from"] if i not in other["from"]]
     other["also"] += [w for w in [one["what"], *one["also"]] if w != other["what"] and w not in other["also"]]
-    other["readers_agree"] = other["readers_agree"] and one["readers_agree"]
+    if one["settles"] and one["settles"] != other["settles"]:
+        other["settles"] = " ".join(w for w in (other["settles"], one["settles"]) if w)
+    _merge(other, one)
     one.update(closed=today, how=f"the same as {into}")
 
 
 # ---------- the page ----------
 
 GROUPS = (("do_by_a_date", "By a date", "Something to do before a day the page names."),
-          ("fix_now", "Would change a rule", "Shown only: while we build and test, the watch changes nothing."),
+          ("fix_now", "Would change a rule", "{fix_note}"),
           ("try_first", "Worth a trial", "Tried in one place first, then kept everywhere or dropped."),
           ("look_again_later", "Look again later", "Not clear or not ready yet. Each has a day to come back to it."),
           ("told_to_you", "Only your call", "It touches a product, or a rule you made for your own reason. Leaves this page after a week."))
@@ -191,17 +233,22 @@ def _card(item, today, newest):
         tags.append(f'<b class="{"late" if late else "when"}">{words}{_said(when)}{", now due" if late else ""}</b>')
     if not item["readers_agree"]:
         tags.append('<b class="late">the two readers disagree</b>')
+    if item.get("unchecked"):
+        tags.append("<b>not checked by the second reader</b>")
+    if item.get("part_done"):
+        tags.append('<b class="when">shared rule changed, the rest is still to do</b>')
     if len(item["from"]) > 1:
         tags.append(f'<b>found {len(item["from"])} times</b>')
-    tags.append(_source(item["url"]))
+    tags += [_source(u) for u in [item["url"], *item.get("sources", [])]]
     more = [("What would be done", w) for w in item["do"] if w] + [("Settled when", item["settles"])] \
+        + [("Not made because", item.get("held", ""))] \
         + [("Why they disagree", item["why_not"])] + [("Also", w) for w in item["also"]]
     more = "".join(f"<p><i>{html.escape(k)}:</i> {html.escape(w)}</p>" for k, w in more if w)
     more = f'<details><summary aria-label="More about this">?</summary>{more}</details>' if more else ""
     return f'<li><p>{html.escape(item["what"])}</p><div class="tags">{"".join(t for t in tags if t)}</div>{more}</li>'
 
 
-def page(state, today):
+def page(state, today, changes=False):
     items = [i for i in state.get("items", []) if not i["closed"]]
     days = state.get("days", {})
     newest = max(days) if days else ""
@@ -212,11 +259,18 @@ def page(state, today):
         group = sorted((i for i in items if i["outcome"] == outcome), key=order)
         tiles.append(f'<a href="#{outcome.replace("_", "-")}"><strong>{len(group)}</strong>{title}</a>')
         if group:
+            note = note.format(fix_note="The watch makes these in the shared rules itself; what stays here is held or waits."
+                               if changes else "Shown only: while we build and test, the watch changes nothing.")
             shown = "".join(_card(i, today, newest) for i in group)
             body = f"<ul>{shown}</ul>"
             if outcome in ("told_to_you", "look_again_later"):
                 body = f'<details class="all"><summary>Show {len(group)}</summary>{body}</details>'
             parts.append(f'<section id="{outcome.replace("_", "-")}"><h2>{title}</h2><p class="soft">{note}</p>{body}</section>')
+    lately = [i for i in state.get("items", []) if i["how"] == CHANGED
+              and _day(i["closed"]) + datetime.timedelta(days=TOLD_DAYS) >= _day(today)]
+    if lately:
+        parts.insert(0, '<section id="changed"><h2>Rules it changed</h2><p class="soft">In the last week. Each can be undone alone.</p>'
+                     f'<ul>{"".join(_card(i, today, "") for i in lately)}</ul></section>')
     if not parts:
         parts.append("<section><h2>Nothing is open</h2></section>")
     total = max(last["findings"], 1)
@@ -225,7 +279,9 @@ def page(state, today):
     head = f"Read on {_said(newest)}" if newest else "Nothing read yet"
     return PAGE.format(head=head, tiles="".join(tiles), bar=bar, found=last["findings"], kept=last["kept"],
                        followed=last["already_followed"], notus=last["not_for_us"], share=round(100 * last["kept"] / total),
-                       sections="".join(parts), updated=_said(today))
+                       sections="".join(parts), updated=_said(today),
+                       does="It may change a shared rule by itself, and shows each one here." if changes
+                       else "The watch only shows; it changes no rule.")
 
 
 PAGE = """<!DOCTYPE html>
@@ -257,7 +313,7 @@ summary::-webkit-details-marker{{display:none}}li details p{{margin:8px 0;font-s
 .all>summary{{list-style:none;display:inline-block;cursor:pointer;background:var(--up);border:1px solid var(--line);border-radius:4px;padding:10px 16px;margin-bottom:14px}}
 :focus-visible{{outline:2px solid var(--leak);outline-offset:2px}}
 </style></head><body><main>
-<h1>What the AI watch found</h1><p class="soft">{head}. The watch only shows; it changes no rule.</p>
+<h1>What the AI watch found</h1><p class="soft">{head}. {does}</p>
 <nav class="tiles" aria-label="Open items">{tiles}</nav>
 <div class="bar" role="img" aria-label="{kept} of {found} findings matter to us">{bar}</div>
 <p class="soft">Last day read: {found} findings. {kept} matter to us, {followed} we already follow, {notus} are not for us.</p>
@@ -271,6 +327,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--data", required=True)
     ap.add_argument("--day", default=datetime.datetime.now(datetime.timezone.utc).date().isoformat())
+    ap.add_argument("--switch", default=os.path.join(HERE, "run", "apply.json"))
     ap.add_argument("--close")
     ap.add_argument("--how")
     ap.add_argument("--answer")
@@ -290,7 +347,7 @@ def main(argv=None):
         print(f"open list: refused: {error}", file=sys.stderr)
         return 2
     _write(path, json.dumps(state, indent=1, ensure_ascii=False) + "\n")
-    _write(os.path.join(args.data, "findings.html"), page(state, args.day))
+    _write(os.path.join(args.data, "findings.html"), page(state, args.day, _json(args.switch, {}).get("mode") == "on"))
     items = [i for i in state["items"] if not i["closed"]]
     print(f"open list: {len(items)} open, {len([i for i in items if i['id'] not in before])} new")
     return 0

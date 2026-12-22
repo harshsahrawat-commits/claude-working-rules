@@ -111,6 +111,11 @@ class Program(unittest.TestCase):
         self.assertTrue(all(a["why"] and a["file"] and a["contains"] for a in facts["allowed"]))
         self.assertEqual(found({MAC: "effort: xhigh"}, facts), [(MAC, 1, "still holds a rule dropped on 2026-12-08: effort above high")])
 
+    def test_a_line_that_forbids_a_dropped_rule_is_no_contradiction_and_capitals_do_not_hide_one(self):
+        self.assertEqual(found({SITE: "Never pass --effort max."}, agree.facts()), [])
+        for line in ("Effort: xhigh", "If high is not enough, pass --effort max.", "Keep 15 to 20 percent free and never go below 15 percent."):
+            self.assertEqual(len(found({SITE: line}, agree.facts())), 1, line)
+
     def test_never_above_high_is_not_itself_a_contradiction(self):
         self.assertEqual(found({SITE: "Effort never goes above high; xhigh and max are not used."}, agree.facts()), [])
         self.assertEqual(found({SITE: "Buttons say one word, or two words at max."}, agree.facts()), [])

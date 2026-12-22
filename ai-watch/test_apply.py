@@ -70,8 +70,8 @@ class Applied(Base):
         self.assertIn("https://example.com/page", log)
         self.assertEqual(self.git("rev-list", "--count", "HEAD").strip(), "3")
         self.git("revert", "--no-edit", "HEAD")
-        self.assertIn(NEW, self.rules())
-        self.assertNotIn(" More.", self.rules())
+        self.assertIn(WARN, self.rules())
+        self.assertIn(" More.", self.rules())
 
     def test_a_line_that_moved_since_the_day_was_read_is_found_by_its_words(self):
         self.day(change(line=2))
@@ -140,7 +140,47 @@ class Applied(Base):
         self.assertEqual((done[0]["state"], done[0]["contradictions"][0]["file"]), ("held", "projects/school/CLAUDE.md"))
 
 
+    def test_a_line_added_after_one_that_another_finding_replaces_is_made_too(self):
+        self.day(change(), change("F02", new="- **A new line that follows the warning.**", action="add_after"))
+        self.assertEqual([d["state"] for d in self.run_it()], ["changed", "changed"])
+        self.assertIn(NEW + "\n- **A new line that follows the warning.**", self.rules())
+
+    def test_exactly_as_many_changes_as_the_limit_are_made(self):
+        most = apply.carry.MAX_CHANGES
+        self.day(*(change(f"F{n:02}", new=f"- **Added line number {n} of this day.**", action="add_after") for n in range(most)))
+        self.assertEqual([d["state"] for d in self.run_it()], ["changed"] * most)
+
+    def test_an_address_that_does_not_pass_the_public_check_never_reaches_the_history(self):
+        self.day(dict(change(), url="https://files.example.com/not-for-the-public"))
+        self.assertEqual(self.run_it(lambda line: "a secret" if "not-for-the-public" in line else None)[0]["state"], "changed")
+        self.assertNotIn("not-for-the-public", self.git("log", "--format=%B"))
+
+    def test_a_change_whose_words_can_never_pass_the_public_check_is_held(self):
+        self.day(change())
+        done = self.run_it(lambda line: "a secret" if line.startswith("Undo") else None)
+        self.assertEqual((done[0]["state"], self.rules()), ("held", RULES))
+
+
 class OnceOnly(Base):
+    def test_a_change_already_here_whose_note_was_lost_is_noted_as_made(self):
+        self.day(change())
+        first = self.run_it()
+        again = self.run_it()
+        self.assertEqual((again[0]["state"], again[0]["commit"]), ("changed", first[0]["commit"]))
+        self.assertEqual(self.git("rev-list", "--count", "HEAD").strip(), "2")
+
+    def test_a_run_exactly_a_week_old_is_still_made_and_one_a_day_older_is_not(self):
+        self.day(change(), run="2026-12-16T020000Z")
+        self.day(change(old=MODELS, new=MODELS + " More.", line=3), run="2026-12-15T020000Z")
+        self.assertEqual([d["state"] for d in self.run_it()], ["held", "changed"])
+
+    def test_a_change_the_owner_refused_is_never_made_and_one_joined_to_an_open_item_still_is(self):
+        self.day(change(), change("F02", old=MODELS, new=MODELS + " More.", line=3))
+        item = lambda closed, *names: {"closed": closed, "from": [f"2026-12-23T020000Z/{n}" for n in names]}
+        self.put(self.data, "open-list.json", json.dumps({"items": [item("2026-12-23", "F01"), item("2026-12-23", "F02"), item("", "F02")]}))
+        self.assertEqual([d["finding"] for d in self.run_it()], ["F02"])
+        self.assertIn(WARN, self.rules())
+
     def test_a_finding_already_made_or_held_is_never_tried_again(self):
         self.day(change())
         first = self.run_it()
@@ -158,9 +198,10 @@ class OnceOnly(Base):
         self.put(self.data, "days/2026-12-01/watch/2026-12-23T020000Z/carry.json", json.dumps({"carried": [change()]}))
         self.assertEqual(self.run_it()[0]["state"], "changed")
 
-    def test_a_line_added_before_the_list_was_saved_is_not_added_twice(self):
+    def test_a_line_somebody_added_already_is_not_added_twice(self):
+        self.put(self.master, "working-rules.md", RULES.replace(WARN, WARN + "\n" + NEW))
+        self.git("commit", "-q", "-am", "added by hand")
         self.day(change(action="add_after"))
-        self.run_it()
         self.assertEqual(self.run_it()[0]["state"], "held")
         self.assertEqual(self.rules().count(NEW), 1)
 
