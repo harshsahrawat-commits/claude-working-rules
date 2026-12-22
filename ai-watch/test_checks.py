@@ -740,6 +740,13 @@ class Verdicts(Base):
         r = self.verdicts(change)
         self.assertEqual((self.codes(r), r["accepted"]), (["checked_copied"], []))
 
+    def test_verdicts_of_different_sessions_may_share_their_words(self):
+        doc = good_verdicts()
+        for v in doc["verdicts"]:
+            v["checked"] = "Read the page and searched the places."
+        r = checks.check_verdicts(doc, [good_record(), quiet_record()], self.snap, one_session=False)
+        self.assertEqual(r["accepted"], ["F01", "F02"])
+
     def test_a_verdict_on_a_page_that_was_never_opened_is_refused(self):
         r = checks.check_verdicts(good_verdicts(), [good_record(), quiet_record()], self.snap, unopened={"F02"})
         self.assertEqual((self.codes(r), r["accepted"]), (["page_not_opened"], ["F01"]))

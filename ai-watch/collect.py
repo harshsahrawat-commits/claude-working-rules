@@ -548,7 +548,6 @@ LINK_TARGET = re.compile(r"\]\([^)\s]*(?:\s+\"[^\"]*\")?\)")
 COUNTER = re.compile(r"^(?:Showing \d+ of \d+ resources|Featured resource \d+ of \d+: .*)$")
 CARD = 600                        # a listing shows another page as a card: its title, then at most this much text
 NEAR = 300                        # how much of the unchanged paragraph beside a change is shown
-LABELS = 60                       # the longest line of labels at the top of a changelog entry
 MODEL = re.compile(r"^- claude-[a-z0-9-]+$")                # a line of the models a platform page says it works with
 MANY_LINES = 8                    # a block of this many lines comes as the lines that changed
 OLD = 1500                        # an old paragraph longer than this comes as the parts of it that are gone
@@ -624,6 +623,36 @@ def changed_lines(text, other):
     return [n for step, i1, i2, _, _ in steps if step != "equal" for n in range(i1, i2) if a[n]]
 
 
+def line_edits(old, new):
+    """The edits between two wordings of a code sample: for each, the lines taken out and the lines put in. The two
+    stay together, so that putting a line in is never taken for taking it out."""
+    a, b = [x.strip() for x in old.split("\n")], [x.strip() for x in new.split("\n")]
+    steps = difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes()
+    pairs = {(tuple(x for x in a[i1:i2] if x), tuple(x for x in b[j1:j2] if x))
+             for step, i1, i2, j1, j2 in steps if step != "equal"}
+    return pairs - {((), ())}
+
+
+def is_labels(text, labels):
+    """Whether a block of a changelog entry only shows the entry's labels ("Product", "Claude Code"), whose names
+    the page's address gives as product=claude-code."""
+    if not labels:
+        return False
+    def plain(x):
+        return re.sub(r"[^a-z0-9]+", " ", x.lower().replace("&", " and ")).strip()
+    keys = {plain(x.split("=", 1)[0]) for x in labels} | {"account type"}
+    names = sorted({plain(x.split("=", 1)[-1]) for x in labels} - {""}, key=len, reverse=True)
+    left = plain(text)
+    if left in keys:
+        return True
+    while left:
+        name = next((x for x in names if left == x or left.startswith(x + " ")), None)
+        if name is None:
+            return False
+        left = left[len(name):].strip()
+    return bool(plain(text))
+
+
 def cut(text, other):
     """A block of many lines as the lines that differ from its other wording, each with the line above and below
     it. "" when every line of it stands in the other wording. A short block stays whole."""
@@ -647,13 +676,13 @@ def hunks_of(old_page, page, url, fresh, standing, gone, titles, edits):
     `fresh` holds the numbers of today's blocks that are new to the watch, `standing` the fingerprints of all
     that stands on a page today, and `gone` those already sent as removed. Text that left this page and stands
     on another one was moved, not taken back. `edits` holds the lines changed inside code samples this day already
-    sends: a new model name in the same line of a hundred samples is said once."""
+    sends, old beside new: a new model name in the same line of a hundred samples is said once."""
     was = [b for b in blocks_of(old_page["text"])]
     skip = listing_lines(was, old_page["title"], titles)
     was = [(n, b, print_of(b, url)) for n, b in enumerate(was) if b["kind"] != "heading"]
     now = [(n, b, print_of(b, url)) for n, b in enumerate(blocks_of(page["text"])) if b["kind"] != "heading"]
     plain = {without_targets(b["text"]) for _, b, _ in now}
-    out = []
+    out, had = [], {m for _, _, m in was}
     steps = difflib.SequenceMatcher(None, [m for _, _, m in was], [m for _, _, m in now], autojunk=False).get_opcodes()
     for step, i1, i2, j1, j2 in steps:
         if step == "equal":
@@ -661,9 +690,14 @@ def hunks_of(old_page, page, url, fresh, standing, gone, titles, edits):
         new = [b for n, b, _ in now[j1:j2] if n in fresh]
         left = [(b, mark) for n, b, mark in was[i1:i2]
                 if mark not in standing and n not in skip and without_targets(b["text"]) not in plain
-                # the line of a changelog entry that shows its labels
-                and not (page.get("labels") is not None and len(b["text"]) <= LABELS and not re.search(r"[.!?:]", b["text"]))]
+                and not is_labels(b["text"], old_page.get("labels"))]
+        # An old paragraph whose new wording the watch has already seen, on another page or today, was edited, not
+        # taken away: it is neither sent again nor called removed.
+        told = [b for n, b, mark in now[j1:j2] if n not in fresh and mark not in had]
         close = [[alike(o["text"], b["text"]) if o["kind"] == b["kind"] else 0.0 for b in new] for o, _ in left]
+        keep = [n for n, (o, _) in enumerate(left) if max(close[n], default=0.0) >= ALIKE
+                or not any(o["kind"] == b["kind"] and alike(o["text"], b["text"]) >= ALIKE for b in told)]
+        left, close = [left[n] for n in keep], [close[n] for n in keep]
         before, removed, shown, said = [], [], [], set()
         for n, block in enumerate(new):
             best = max(range(len(left)), key=lambda o: close[o][n], default=None)
@@ -673,9 +707,8 @@ def hunks_of(old_page, page, url, fresh, standing, gone, titles, edits):
             other = left[best][0]["text"]
             head = block["text"].startswith("---\n")          # the header block of a platform page, with its models
             if block["kind"] == "code" or head:
-                lines = {x.split("\n")[m].strip() for x, y in ((block["text"], other), (other, block["text"]))
-                         for m in changed_lines(x, y)}
-                if lines and lines <= edits and (not head or all(MODEL.match(x) for x in lines)):
+                lines = line_edits(other, block["text"])
+                if lines and lines <= edits and (not head or all(MODEL.match(x) for pair in lines for part in pair for x in part)):
                     said.add(best)
                     continue
                 edits |= lines
@@ -716,8 +749,8 @@ def compare(kept, today, known, sent, elsewhere=frozenset(), titles=frozenset(),
 
     `known` holds the fingerprints of everything that stood on any kept page of any link; `sent` collects what
     this day already sends, so the same new paragraph on two pages is sent once. `elsewhere` holds the
-    fingerprints of the pages kept under the other links, `titles` the title of every page. `gone` collects what
-    this day already sends as removed, and `edits` the lines it sends as changed inside code samples.
+    fingerprints of the pages kept under the other links, `titles` the title of every page, for a link whose
+    pages show others as cards. `gone` collects what this day already sends as removed, and `edits` the lines it sends as changed inside code samples.
     Returns a list of (address, change, what to send, characters),
     smallest page first so that a large page which repeats its smaller neighbours adds little. What to send is
     None for a whole page, a list of blocks for a new page that mostly repeats others, and a list of places
@@ -773,19 +806,23 @@ def changed_text(page, places):
     """A changed page as the reader gets it: each place that changed, the old wording above the new."""
     parts = [f"# {page['title']}" if page["title"] else "",
              "Only what changed on this page follows, place by place, each under the heading it sits under."]
-    own, heading, shown, below = f"# {page['title']}", None, None, None
+    own, heading, shown, below, last = f"# {page['title']}", None, None, None, None
+    today = set(page["text"].split("\n"))
 
     def put(mark, blocks, tables=True):
-        nonlocal heading, shown
+        nonlocal heading, shown, last
         lines, table = [], None
         for block in blocks:
             if block["heading"] != heading:
                 heading, shown, table = block["heading"], None, None
                 if lines:
                     parts.append(mark + "\n" + "\n\n".join(lines))
-                    lines = []
+                    lines, last = [], mark
                 if heading and heading != own:
-                    parts.append(heading)
+                    # What stands under BEFORE ends only at the next mark. So a heading of today goes under its own
+                    # mark there, and a heading the page no longer has goes under BEFORE.
+                    under = heading not in today if mark == BEFORE else last == BEFORE
+                    (lines if under else parts).append(heading)
             if block["kind"] == "row" and block["table"]:
                 if tables and block["table"] != shown:
                     lines.append(block["table"] + "\n" + block["text"])
@@ -800,6 +837,7 @@ def changed_text(page, places):
                 lines.append(block["text"])
         if lines:
             parts.append(mark + "\n" + "\n\n".join(lines))
+            last = mark
 
     for place in places:
         if place["above"] is not None and place["above"] is not below:
@@ -937,7 +975,8 @@ def run(sources, pages_root, out_dir, day, get, only=None):
                 if url not in mine:
                     elsewhere |= prints_of(page["text"], url)
             named = titles | {p["title"] for p in today.values()} - {""}
-            for url, change, blocks, size in compare(kept, mine, known, sent, elsewhere, named, removed,
+            cards = named if block.get("cards") else frozenset()
+            for url, change, blocks, size in compare(kept, mine, known, sent, elsewhere, cards, removed,
                                                      edits):
                 page = today[url]
                 line["new" if change == "new page" else "changed"] += 1

@@ -217,6 +217,9 @@ def main(argv=None):
     for name in ("checks", "second_reading"):
         daily._module(name)
     today = datetime.datetime.now(datetime.timezone.utc).date().isoformat()
+    memory = {}
+    if any(arm.get("memory") for arm in arms):       # made once, before the arms start side by side, and of this trial alone
+        memory, _ = daily._module("remember").prepare(client, args.inputs, f" (trial {plan['trial']})")
 
     def one(arm):
         out = os.path.join(args.out, arm["name"])
@@ -227,7 +230,6 @@ def main(argv=None):
                 shutil.copytree(os.path.join(args.inputs, folder), os.path.join(part, folder))
             entries = entries_of(arm, args.inputs)
             if arm.get("memory"):                    # what the trial's own answers/ and days/ say, in stores of its own
-                memory, _ = daily._module("remember").prepare(client, args.inputs, " (trial)")
                 for e in entries:
                     e["memory"] = memory.get(e["role"], [])
             run_role = daily.real_runner(client, ids, args.data, args.repo_url, token, [token, api_key],

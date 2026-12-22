@@ -18,7 +18,7 @@
     {"id": "S7", "link": "https://claude.dev", "kind": "sitemap", "name": "claude.dev articles", "short": "claude-dev",
      "sitemap": "https://claude.dev/sitemap.xml", "pages": "^https://claude\\.dev/blog/[A-Za-z0-9._~-]+/$",
      "text": "markdown_twin"},
-    {"id": "S8", "link": "https://claude.com/resources", "kind": "sitemap", "name": "Claude resources", "short": "resources",
+    {"id": "S8", "cards": true, "link": "https://claude.com/resources", "kind": "sitemap", "name": "Claude resources", "short": "resources",
      "sitemap": "https://claude.com/sitemap.xml", "pages": "^https://claude\\.com/resources(/[A-Za-z0-9._~/-]*)?$",
      "text": "html"},
     {"id": "S9", "link": "https://platform.claude.com/docs/en", "kind": "one_file", "name": "Claude platform docs", "short": "platform-docs",

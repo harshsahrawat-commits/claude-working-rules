@@ -18,7 +18,7 @@
    1
   ],
   [
-   "^https://platform\\.claude\\.com/docs/en/(release-notes/overview|models/overview|models/(opus|sonnet|fable|haiku)-5-[56]|build-with-claude/prompt-engineering|managed-agents/(?!self-hosted)|agents-and-tools/agent-skills)",
+   "^https://platform\\.claude\\.com/docs/en/(release-notes/overview|models/overview|models/((opus|sonnet)-5-[56]|haiku-5-5|fable-5-2)|build-with-claude/prompt-engineering|managed-agents/(?!self-hosted)|agents-and-tools/agent-skills)",
    1
   ],
   [

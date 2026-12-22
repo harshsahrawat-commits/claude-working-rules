@@ -46,7 +46,7 @@ SOURCES = {
         {"id": "S7", "link": BLOG, "kind": "sitemap", "name": "Example articles", "short": "example-blog",
          "sitemap": BLOG + "sitemap.xml", "pages": r"^https://blog\.example\.com/blog/[a-z0-9-]+/$",
          "text": "markdown_twin"},
-        {"id": "S8", "link": SITE + "resources", "kind": "sitemap", "name": "Example resources", "short": "resources",
+        {"id": "S8", "cards": True, "link": SITE + "resources", "kind": "sitemap", "name": "Example resources", "short": "resources",
          "sitemap": SITE + "sitemap.xml", "pages": r"^https://site\.example\.com/resources(/[a-z0-9/-]*)?$",
          "text": "html"},
     ],
@@ -419,6 +419,70 @@ class Days(unittest.TestCase):
         self.day()
         self.change("review", "Sentence 3 says", "Sentence 3 now says")
         self.assertIn("Sentence 3 now says", self.news(self.day()))
+
+    def test_a_short_section_of_a_docs_page_named_after_another_page_is_still_followed(self):
+        self.docs["review"] = ("Review", "Intro line.\n\n## Hooks\n\nHooks time out after 10 minutes.")
+        self.put_docs()
+        self.day()
+        self.change("review", "10 minutes", "60 seconds")
+        self.assertIn("Hooks time out after 60 seconds.", self.news(self.day()))
+
+    CODE = "```\n" + "\n".join(f"line{n}: {n}" for n in range(12)) + "\n{}\n```"
+
+    def test_the_opposite_edit_of_a_code_sample_is_not_the_same_edit(self):
+        self.docs["hooks"] = ("Hooks", "## One\n\n" + self.CODE.format("speed: 10"))
+        self.docs["review"] = ("Review", "## Two\n\nOther words here.\n\n" + self.CODE.format("speed: 20\nlast: 1"))
+        self.put_docs()
+        self.day()
+        self.change("hooks", "speed: 10", "speed: 20")
+        self.change("review", "speed: 20", "speed: 10")
+        index = self.day()
+        self.assertEqual(len(index["items"]), 2)
+        self.assertEqual({("speed: 10" in self.news(index, n), "speed: 20" in self.news(index, n)) for n in (0, 1)},
+                         {(True, False), (False, True)})
+
+    def test_a_paragraph_reworded_the_same_way_on_two_pages_is_not_called_removed_on_the_second(self):
+        for name in ("hooks", "review"):
+            title, body = self.docs[name]
+            self.docs[name] = (title, body + "\n\nEvery hook times out after 10 minutes of work.")
+        self.put_docs()
+        self.day()
+        for name in ("hooks", "review"):
+            self.change(name, "10 minutes of work", "60 seconds of work")
+        index = self.day()
+        texts = [self.item(index, n) for n in range(len(index["items"]))]
+        self.assertEqual(sum("60 seconds" in t.split(collect.NOW)[-1] and collect.BEFORE in t for t in texts), 1)
+        self.assertFalse([t for t in texts if collect.REMOVED in t])
+
+    def test_a_short_line_taken_out_of_a_changelog_entry_is_reported(self):
+        def entry(lines):
+            return entry_page("Lock the effort level", "Dec 8, 2026", ["product=the-tool"],
+                              ["Admins can lock it.", *lines, "It is on for everyone."])
+        self.entries["lock-effort"] = entry(["Works on the Pro plan"])
+        self.put_site()
+        self.day()
+        self.entries["lock-effort"] = entry([])
+        self.put_site()
+        text = self.item(self.day())
+        self.assertIn(collect.REMOVED + "\nWorks on the Pro plan", text)
+
+    def test_only_the_names_of_an_entrys_labels_are_its_label_lines(self):
+        labels = ["product=claude", "feature=security-and-compliance", "feature=plugins", "account=enterprise"]
+        for text in ("Product", "Account type", "Plugins Security and compliance", "Security & compliance", "Enterprise"):
+            self.assertTrue(collect.is_labels(text, labels), text)
+        for text in ("- Works on the Pro plan", "| Pro | 10 hours |", "Plugins for all"):
+            self.assertFalse(collect.is_labels(text, labels), text)
+
+    def test_the_heading_of_today_may_be_quoted_and_the_heading_it_replaced_may_not(self):
+        self.docs["review"] = ("Review", "Intro line.\n\n## Two things to know\n\nThe review reads the change and posts two findings.")
+        self.put_docs()
+        self.day()
+        self.change("review", "Two things to know", "Three things to know about it")
+        self.change("review", "posts two findings", "posts three findings")
+        now, old = checks._still_said(self.item(self.day()))
+        self.assertIn("## Three things to know about it", now)
+        self.assertNotIn("## Two things to know", now)
+        self.assertIn("## Two things to know", old)
 
     def test_no_finding_may_quote_the_old_wording_and_one_may_quote_what_was_removed(self):
         self.day()

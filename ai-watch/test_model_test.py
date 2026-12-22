@@ -589,6 +589,13 @@ class Round(unittest.TestCase):
         self.assertEqual(said, "reserved: 2 sessions, caps of 100 cents; 1 cents spent or reserved before; the ceiling is 101")
         self.assertEqual(mt.spent_before(self.runs), 101)
 
+    def test_a_round_is_refused_when_the_month_has_too_little_left(self):
+        entries, out = mt.read_plan(plan()), os.path.join(self.runs, "now")
+        with self.assertRaises(SystemExit):
+            mt.reserve(plan(), entries, out, left=99)
+        self.assertFalse(os.path.exists(os.path.join(out, "started.json")))
+        mt.reserve(plan(), entries, out, left=100)
+
     def test_a_round_runs_only_with_the_caps_that_were_reserved_for_it(self):
         entries = mt.read_plan(plan())
         out = os.path.join(self.runs, "now")

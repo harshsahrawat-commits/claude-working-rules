@@ -5,7 +5,7 @@
 # A run left to work alone (the owner's rule): it is finished when the run's folder is on the private
 # repository's main branch; it checks itself with the watch's tests before any session; it touches nothing but
 # that repository's `days/<day>/watch/`, `links/` and the agents' branches `day/<role>`; it changes no rule file
-# (carry_write is false while the owner watches the first runs); it stops after 150 minutes; and its last line
+# (carry_write is false while the owner watches the first runs); it stops after 300 minutes; and its last line
 # is its problem report. Its first two runs were read on 22 December 2026, so it runs each morning: as soon as the
 # collector finishes (GitHub started the collector's 01:17 UTC timer more than six hours late on 22 December, so a
 # fixed time could come before it), and again at 04:43 UTC for a day too long for one part. A run that finds
@@ -31,7 +31,7 @@ jobs:
   read:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 150
+    timeout-minutes: 300
     defaults:
       run:
         shell: bash

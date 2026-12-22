@@ -568,7 +568,7 @@ def owner_lines(records, verdicts, today=None):
     """The lines for the owner's morning message: each record's own sentence, with the second reader's word.
 
     When the two disagree neither is taken as right: the line says "look again later", with both reasons, the
-    outcome each wanted and the day to look again."""
+    outcome each wanted and the day to look again. A date to act by is kept, disputed or not: it would pass."""
     said = {v["finding"]: v for v in verdicts}
     day = datetime.date.fromisoformat(today) if today else datetime.datetime.now(datetime.timezone.utc).date()
     lines = []
@@ -576,8 +576,11 @@ def owner_lines(records, verdicts, today=None):
         v = said.get(r["finding"], {})
         line = {"finding": r["finding"], "outcome": r["outcome"], "second_reader": v.get("verdict", "no verdict"),
                 "line": r.get("line_for_owner", "")}
+        dated = r["outcome"] == "do_by_a_date"
+        if dated:
+            line["by_date"] = r.get("by_date", "")
         if v.get("verdict") == "wrong":
-            line.update(outcome="look_again_later", judge_outcome=r["outcome"], judge_reason=r.get("reason", ""),
+            line.update(outcome=r["outcome"] if dated else "look_again_later", judge_outcome=r["outcome"], judge_reason=r.get("reason", ""),
                         second_outcome=v.get("should_be", ""), second_reason=v.get("what_is_wrong", ""),
                         look_again_on=(day + datetime.timedelta(days=LOOK_AGAIN_DAYS)).isoformat())
         lines.append(line)
@@ -667,6 +670,13 @@ def real_carry(master):
     return carry
 
 
+def report_given_up(gone):
+    """The problem report of a run that starts no session. Returns its exit code."""
+    print(f"Problem report: {len(gone)} items and links were given up after {TRIES} runs left them unread "
+          f"(listed in {GIVEN_UP})." if gone else "Problem report: none")
+    return 3 if gone else 0
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser()
     for name in ("--plan", "--data", "--master"):
@@ -693,9 +703,7 @@ def main(argv=None):
         from_queue = bool(items) and not links and all(queued(i, table) for i in items)
         if not items and not links:
             print("daily: nothing waits for the reader")
-            print(f"Problem report: {len(gone)} items and links were given up after {TRIES} runs left them unread "
-                  f"(listed in {GIVEN_UP})." if gone else "Problem report: none")
-            return 3 if gone else 0
+            return report_given_up(gone)
         stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H%M%SZ")
         spent = month_spent(args.data, stamp[:7])
         if from_queue:
@@ -703,8 +711,7 @@ def main(argv=None):
             if not queue["max_characters"] or spent + sum(caps.values()) + kept > plan["month_cap_cents"]:
                 print(f"daily: nothing waits for the reader but the queue, and {kept} cents of what is left are kept "
                       "for the month's other mornings")
-                print("Problem report: none")
-                return 0
+                return report_given_up(gone)
         if spent + sum(caps.values()) > plan["month_cap_cents"]:
             print(f"daily: this month's runs cost {spent} cents; this run's caps would pass the month's cap")
             print("Problem report: the month's cap is reached, so nothing was read; the queue waits for next month "

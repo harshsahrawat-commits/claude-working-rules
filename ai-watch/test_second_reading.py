@@ -103,6 +103,19 @@ class Reading(unittest.TestCase):
         self.assertEqual([v["finding"] for v in verdicts], ["F01", "F03", "F04", "F05"])
         self.assertIn("never opened", self.told[0])
 
+    def test_a_list_of_what_was_done_that_did_not_arrive_refuses_nothing(self):
+        path = os.path.join(self.tmp.name, "events.jsonl")
+        put(path, "")
+        self.assertEqual(sr.unopened(path, self.records, {"F01": "001"}, {"001": "day/items/001.md"}), set())
+
+    def test_a_verdict_of_an_odd_shape_costs_only_itself(self):
+        verdicts, _, _ = self.go(first={2: {"finding": ["F02"]}})
+        self.assertEqual([v["finding"] for v in verdicts], ["F01", "F03", "F04", "F05"])
+
+    def test_a_correction_that_copies_a_verdict_that_held_costs_only_itself(self):
+        verdicts, _, _ = self.go(first={2: {"evidence": []}}, later={2: {"checked": "Opened page 1 and the rule."}})
+        self.assertEqual([v["finding"] for v in verdicts], ["F01", "F03", "F04", "F05"])
+
     def test_a_batch_that_stopped_is_a_problem_and_the_others_still_count(self):
         verdicts, facts, problems = self.go(end="budget_exhausted")
         self.assertEqual((len(verdicts), facts["end"], len(problems)), (5, "budget_exhausted", 3))

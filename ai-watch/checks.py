@@ -564,7 +564,7 @@ def check_records(records, findings_doc, snap):
 COPIED = re.compile(r"\bF\d{2,3}\b")
 
 
-def check_verdicts(doc, records, snap, unopened=()):
+def check_verdicts(doc, records, snap, unopened=(), one_session=True):
     """`unopened` holds the findings whose page the session never opened (daily.py reads that from what the session
     did): no verdict on them counts, whatever it says."""
     rep = _Report()
@@ -604,7 +604,7 @@ def check_verdicts(doc, records, snap, unopened=()):
                 isinstance(e, dict) and str(e.get("file")).startswith("places/") for e in v["evidence"]):
             rep.problem(who, "evidence", "change_without_our_line",
                         "a record that changes something stands on a line of a file under places/, and none is quoted")
-        if isinstance(v["checked"], str) and len(said.get(loosen(COPIED.sub("", v["checked"])).lower(), ())) > 1:
+        if one_session and isinstance(v["checked"], str) and len(said.get(loosen(COPIED.sub("", v["checked"])).lower(), ())) > 1:
             rep.problem(who, "checked", "checked_copied",
                         "another verdict has the same words: say what was opened and searched for this record")
         if who in unopened:

@@ -24,6 +24,7 @@ the owner stored it).
 """
 import argparse
 import concurrent.futures
+import datetime
 import importlib.util
 import json
 import os
@@ -340,7 +341,8 @@ def run_session(client, entry, request, out_dir, secrets=(), sleep=time.sleep, n
         if asked_again:
             end = wait(ends)
             fetch()
-    events = attempt("events", lambda: _events(client, session_id), [])
+    events = attempt("events", lambda: _events(client, session_id), None)
+    listed_events, events = events is not None, events or []
     session = attempt("session", lambda: as_dict(client.beta.sessions.retrieve(session_id)), {})
     usage = session.get("usage") or {}
     cost = (usage.get("list_cost") or {}).get("amount")
@@ -350,8 +352,9 @@ def run_session(client, entry, request, out_dir, secrets=(), sleep=time.sleep, n
     stopped = session.get("status") in ("idle", "terminated")
     active = (session.get("stats") or {}).get("active_seconds")
     requests, by_tokens = cents_from_tokens(events, entry["model"], active)
-    _write(os.path.join(out_dir, "events.jsonl"),
-           "".join(json.dumps(e, ensure_ascii=False) + "\n" for e in events), secrets)
+    if listed_events or not os.path.exists(os.path.join(out_dir, "events.jsonl")):   # an earlier list is not lost
+        _write(os.path.join(out_dir, "events.jsonl"),
+               "".join(json.dumps(e, ensure_ascii=False) + "\n" for e in events), secrets)
     _write(os.path.join(out_dir, "session-raw.json"), json.dumps(session, indent=1, ensure_ascii=False), secrets)
     result = {
         "name": entry["name"], "role": entry["role"], "model": entry["model"], "effort": entry.get("effort"),
@@ -709,8 +712,19 @@ def spent_before(runs_dir, skip=None):
     return total
 
 
-def reserve(plan, entries, out):
-    """Set a round's caps aside under the test's ceiling, or refuse the round. Returns a line for the log."""
+def month_left(data, month):
+    """Cents the month's limit still leaves, the mornings' runs and every paid test counted (the owner, 22 December
+    2026: 75 US dollars a month for everything)."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    spec = importlib.util.spec_from_file_location("daily_for_the_month", os.path.join(here, "daily.py"))
+    daily = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(daily)
+    return (_load(os.path.join(here, "run", "daily.json")) or {})["month_cap_cents"] - daily.month_spent(data, month)
+
+
+def reserve(plan, entries, out, left=None):
+    """Set a round's caps aside under the test's ceiling and what is `left` of the month, or refuse the round.
+    Returns a line for the log."""
     caps = sum(e["cap_cents"] for e in entries)
     if os.path.exists(os.path.join(out, "started.json")):
         stop("this run's folder holds a reservation already; a second run takes a folder of its own")
@@ -719,6 +733,8 @@ def reserve(plan, entries, out):
     if before + caps > ceiling:
         stop(f"{before} cents are spent or reserved and these sessions' caps are {caps} cents: "
              f"together above the test's ceiling of {ceiling}")
+    if left is not None and caps > left:
+        stop(f"the month's limit leaves {left} cents and these sessions' caps are {caps} cents")
     _write(os.path.join(out, "started.json"), json.dumps(
         {"sessions": [{"name": e["name"], "cap_cents": e["cap_cents"]} for e in entries], "caps": caps}, indent=1), ())
     return (f"reserved: {len(entries)} sessions, caps of {caps} cents; {before} cents spent or reserved before; "
@@ -768,7 +784,10 @@ def main(argv=None):
     if not entries:
         stop("no session of the round carries a name that starts so")
     if args.reserve:
-        print("model test: " + reserve(plan, entries, args.out), flush=True)
+        now = datetime.datetime.now(datetime.timezone.utc)
+        # A round is saved in the private repository's runs/<test>/<round>/, so its root is three folders up.
+        data = args.data or os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(args.out))))
+        print("model test: " + reserve(plan, entries, args.out, month_left(data, now.strftime("%Y-%m"))), flush=True)
         return 0
     reserved(entries, args.out)
     total_caps = sum(e["cap_cents"] for e in entries)

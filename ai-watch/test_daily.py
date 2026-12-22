@@ -101,6 +101,26 @@ class Queue(unittest.TestCase):
         self.assertEqual(daily.keep_for_the_month("2026-12-31T010000Z", 150), 0)
         self.assertEqual(daily.keep_for_the_month("2027-02-27T010000Z", 150), 150)
 
+    def test_what_was_given_up_is_told_also_when_only_the_queue_waits(self):
+        self.day("2026-12-22", [10])
+        self.mark("2026-12-22", "01")
+        put(os.path.join(self.data, "plan", "daily.json"), dict(PLAN, queue={"max_characters": 100, "keep_per_day_cents": 7500}))
+        put(os.path.join(self.data, "plan", "worth.json"), self.WORTH)
+        said = io.StringIO()
+        with contextlib.redirect_stdout(said), mock.patch.object(daily, "keep_for_the_month", lambda s, c: c), \
+                mock.patch.object(daily, "newly_given_up", lambda d: [("2026-12-22", "07")]):
+            code = daily.main(["--plan", os.path.join(self.data, "plan", "daily.json"), "--data", self.data,
+                               "--master", ".", "--reserve-only"])
+        self.assertEqual(code, 3)
+        self.assertIn("Problem report: 1 items and links were given up", said.getvalue())
+
+    def test_pages_about_the_models_the_owner_uses_are_read_first(self):
+        with open(os.path.join(HERE, "run", "worth.json"), encoding="utf-8") as f:
+            table = json.load(f)
+        for name, worth in (("opus-5-6", 1), ("sonnet-5-6", 1), ("haiku-5-5", 1), ("fable-5-2", 1), ("sonnet-5", 3)):
+            item = f"https://platform.claude.com/docs/en/models/{name}/overview"
+            self.assertEqual(daily.worth_of(item, table), worth, name)
+
     def test_the_queue_is_left_alone_when_the_months_money_is_needed_for_its_mornings(self):
         self.day("2026-12-22", [10])
         self.mark("2026-12-22", "01")
@@ -460,6 +480,12 @@ class RunPart(unittest.TestCase):
         self.assertEqual(result["outcomes"], {"fix_now": 1, "look_again_later": 1})
         self.assertIn("records the two readers disagree on 1",
                       daily.public_summary(result, {"items": [], "day": None, "links": []}))
+
+    def test_a_disputed_date_stays_a_date(self):
+        record = {"finding": "F01", "outcome": "do_by_a_date", "by_date": "2026-12-26", "line_for_owner": "Do it."}
+        said = {"finding": "F01", "verdict": "wrong", "should_be": "not_for_us", "what_is_wrong": "A detail."}
+        line = daily.owner_lines([record], [said], "2026-12-22")[0]
+        self.assertEqual((line["outcome"], line["by_date"], line["second_reader"]), ("do_by_a_date", "2026-12-26", "wrong"))
 
     def test_a_change_of_a_shared_rule_is_read_once_more_by_the_stronger_model(self):
         self.writes["judge"]["record-F01.json"]["changes"] = [{"file": "places/master/working-rules.md",

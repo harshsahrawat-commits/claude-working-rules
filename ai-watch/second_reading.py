@@ -69,6 +69,8 @@ def unopened(events_path, records, item_of, file_of):
             events = [json.loads(line) for line in f if line.strip()]
     except (OSError, ValueError):
         return set()
+    if not events:                  # the list could not be fetched: not known, which is not "opened nothing"
+        return set()
     opened = [str((e.get("input") or {}).get(k) or "") for e in events
               if e.get("type") == "agent.tool_use" and e.get("name") in ("read", "grep") for k in ("file_path", "path")]
     out = set()
@@ -82,14 +84,15 @@ def unopened(events_path, records, item_of, file_of):
 def held(folder, records, item_of, file_of, snap, checks):
     """The verdicts of one session that hold, and what checks.py says of the others.
 
-    A corrected verdict counts only for a record whose first verdict was refused or missing."""
+    A corrected verdict counts only for a record whose first verdict was refused or missing, and it can never cost
+    a verdict that held its place."""
     outputs, mine = os.path.join(folder, "outputs"), {r["finding"] for r in records}
     missed = unopened(os.path.join(folder, "events.jsonl"), records, item_of, file_of)
 
     def read(name):
         doc = _load(os.path.join(outputs, name))
         said = doc.get("verdicts") if isinstance(doc, dict) else None
-        return [v for v in said if isinstance(v, dict)] if isinstance(said, list) else []
+        return [v for v in said if isinstance(v, dict) and isinstance(v.get("finding"), str)] if isinstance(said, list) else []
 
     def check(verdicts):
         found = checks.check_verdicts({"verdicts": verdicts}, records, snap, unopened=missed)
@@ -98,10 +101,14 @@ def held(folder, records, item_of, file_of, snap, checks):
     first = read(VERDICTS)
     found, good = check(first)
     have = {v["finding"] for v in good}
-    later = [v for v in read(CORRECTED) if isinstance(v.get("finding"), str) and v["finding"] not in have]
+    later = [v for v in read(CORRECTED) if v["finding"] not in have]
     if later:
         again = {v["finding"] for v in later}
-        found, good = check([v for v in first if v.get("finding") not in again] + later)
+        found, both = check([v for v in first if v["finding"] not in again] + later)
+        good += [v for v in both if v["finding"] not in have]
+        found = dict(found, accepted=[v["finding"] for v in good],
+                     problems=[p for p in found.get("problems") or [] if p.get("id") not in have],
+                     refused=[i for i in found.get("refused") or [] if i not in have])
     return good, found
 
 
