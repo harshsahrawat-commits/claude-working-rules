@@ -20,7 +20,7 @@ class TheRuleFile(unittest.TestCase):
     def setUp(self):
         box = tempfile.TemporaryDirectory()
         self.addCleanup(box.cleanup)
-        self.home, self.master = os.path.join(box.name, "home"), os.path.join(box.name, "master")
+        self.home, self.master = os.path.join(box.name, "home"), os.path.join(box.name, "home", ".claude-master-copy")
         os.makedirs(os.path.join(self.home, ".claude"))
         os.makedirs(self.master)
         self.put(os.path.join(self.master, "local.md"), "rules\n")
@@ -39,26 +39,26 @@ class TheRuleFile(unittest.TestCase):
 
     def test_the_rules_already_in_local_md_become_the_one_line_and_a_copy_stays(self):
         self.put(self.path, OLD)
-        self.assertEqual(helper.one_line(self.home, self.master), "switched")
+        self.assertEqual(helper.one_line(self.home), "switched")
         self.assertEqual(self.read(self.path), helper.ONE_LINE)
         self.assertEqual(self.read(self.path + ".before-local-md"), OLD)
-        self.assertEqual(helper.one_line(self.home, self.master), "one line")
+        self.assertEqual(helper.one_line(self.home), "one line")
 
     def test_a_file_with_any_other_text_is_left_alone(self):
         self.put(self.path, OLD + "- **A rule the owner added.**\n")
-        self.assertEqual(helper.one_line(self.home, self.master), "own text")
+        self.assertEqual(helper.one_line(self.home), "own text")
         self.assertIn("the owner added", self.read(self.path))
 
     def test_the_mac_is_never_pointed_at_a_missing_local_md(self):
         os.remove(os.path.join(self.master, "local.md"))
         self.put(self.path, OLD)
-        self.assertEqual(helper.one_line(self.home, self.master), "no local.md")
+        self.assertEqual(helper.one_line(self.home), "no local.md")
         self.put(os.path.join(self.master, "local.md"), "")
-        self.assertEqual(helper.one_line(self.home, self.master), "no local.md")
+        self.assertEqual(helper.one_line(self.home), "no local.md")
         self.assertEqual(self.read(self.path), OLD)
 
     def test_a_missing_rule_file_gets_the_one_line(self):
-        self.assertEqual(helper.one_line(self.home, self.master), "switched")
+        self.assertEqual(helper.one_line(self.home), "switched")
         self.assertEqual(self.read(self.path), helper.ONE_LINE)
 
     def test_only_settings_that_say_model_or_effort_leave_the_mac(self):

@@ -28,11 +28,11 @@ SETTING = re.compile(r"model|effort", re.I)
 PLAIN = re.compile(r"[\w.\-\[\]]{1,60}")
 
 
-def one_line(home, master):
+def one_line(home):
     """Make ~/.claude/CLAUDE.md the one line. Returns what was found: one line, switched, or own text."""
     path = os.path.join(home, ".claude", "CLAUDE.md")
-    rules = os.path.join(master, "local.md")     # a missing or empty file would load no rules, without a word
-    if not os.path.isfile(rules) or not os.path.getsize(rules):
+    rules = os.path.join(home, ".claude-master-copy", "local.md")     # the file the line names, wherever this runs
+    if not os.path.isfile(rules) or not os.path.getsize(rules):       # missing or empty, it would load no rules
         return "no local.md"
     text = None
     if os.path.exists(path):
@@ -89,8 +89,8 @@ def _version(text):
 
 
 def claude_code(home):
-    for command in ("claude", os.path.join(home, ".local", "bin", "claude"),
-                    os.path.join(home, ".claude", "local", "claude")):
+    for command in (os.path.join(home, ".local", "bin", "claude"),      # the installer's own place comes first:
+                    os.path.join(home, ".claude", "local", "claude"), "claude"):   # an old copy may still be about
         version = _version(_run(command, "--version"))
         if version:
             return version
@@ -138,7 +138,7 @@ def main(argv=None):
     updated = (sys.argv[1:] if argv is None else argv) == ["--updated", "yes"]   # said by mac/copy.sh
     home = os.path.expanduser("~")
     master = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    rule_file = one_line(home, master)
+    rule_file = one_line(home)
     now = datetime.datetime.now()
     sent = send(facts(home, master, "one line" if rule_file == "switched" else rule_file, now.date().isoformat(), updated))
     print(f"{now:%Y-%m-%d %H:%M} rule file: {rule_file}; {'' if updated else 'the master could not be updated; '}{sent}.")

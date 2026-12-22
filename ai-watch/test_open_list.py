@@ -133,6 +133,21 @@ class TheList(Base):
             self.main()
             self.assertEqual(len(self.items()), still_open, code)
 
+    def test_a_mac_that_may_work_with_old_rules_is_one_item_until_it_is_well_again(self):
+        well = {"checked": "2026-12-22", "rules_updated": True, "rule_file": "one line"}
+        for bad, words in ((dict(well, checked="2026-12-10"), "has not reported since"),
+                           (dict(well, rules_updated=False), "could not fetch"),
+                           (dict(well, rule_file="own text"), "does not just load local.md")):
+            self.put("places-kept/facts/mac-today.json", bad)
+            self.main()
+            self.main()
+            self.assertEqual(len(self.items()), 1)
+            self.assertIn(words, self.items()[0]["what"])
+            self.assertIn(words, self.page())
+        self.put("places-kept/facts/mac-today.json", well)
+        self.main()
+        self.assertEqual(self.items(), [])
+
     def test_an_item_that_closes_by_itself_is_never_joined_with_other_work(self):
         self.a_run(record("F01", "try_first"), record("F02", "try_first", url="https://example.com/other"))
         self.main()
