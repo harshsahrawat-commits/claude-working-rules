@@ -218,6 +218,16 @@ class TheWatchsRecordsOfAnthropicsPages(unittest.TestCase):
             self.assertFalse(pc.is_public_data(path), path)
 
 
+class TheMacsOldHelper(unittest.TestCase):
+    def test_the_old_helper_gets_nothing_to_push_back(self):
+        with tempfile.TemporaryDirectory() as box:
+            rules, out, report = (os.path.join(box, n) for n in ("CLAUDE.md", "out.md", "check.json"))
+            with open(rules, "w", encoding="utf-8") as f:
+                f.write("- **A rule.**\n")
+            self.assertEqual(pc.main([rules, "--name", "mac/CLAUDE.md", "--whole", "--out", out, "--report", report]), 2)
+            self.assertEqual(os.listdir(box), ["CLAUDE.md"])
+
+
 class TheRepositoryItselfPasses(unittest.TestCase):
     def test_every_text_file_in_the_master_passes(self):
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

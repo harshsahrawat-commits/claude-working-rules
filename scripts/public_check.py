@@ -313,6 +313,11 @@ def main(argv=None):
         return bad
     if len(a.source) != 1 or not a.name:
         p.error("give one SOURCE and --name")
+    if a.name == "mac/CLAUDE.md":
+        # The Mac's helper of 7 December 2026 copied that file here. The night this change reaches the Mac, the old
+        # helper is still the one running: given nothing back, it pushes nothing, and the next run is the new one.
+        print("mac/CLAUDE.md: no longer copied, the Mac's rules live in local.md")
+        return 2
     try:
         with open(a.source[0], encoding="utf-8") as f:
             text = f.read()
