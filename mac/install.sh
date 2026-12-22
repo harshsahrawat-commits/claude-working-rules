@@ -24,9 +24,9 @@ cat > "$plist" <<PLIST
 </dict>
 </plist>
 PLIST
-# The first copy runs here, in Terminal, so a GitHub sign-in prompt (if any) can appear once.
-echo "First copy:"
+# The first run is here, in Terminal, so a GitHub sign-in prompt (if any) can appear once.
+echo "First run:"
 bash "$dir/mac/copy.sh" || true
 launchctl bootout "gui/$(id -u)/$label" 2>/dev/null || true
 launchctl bootstrap "gui/$(id -u)" "$plist"
-echo "The Mac helper is set up: it copies ~/.claude/CLAUDE.md on every change and once a night."
+echo "The Mac helper is set up: it brings the rules in local.md to this Mac at log-in and once a night."

@@ -2,7 +2,7 @@
 """Copies each joined project's CLAUDE.md into projects/<repository>/CLAUDE.md, through the public check.
 
 The master shows in one place how the owner works with Claude: the shared rules, the Mac's own CLAUDE.md
-(mac/, copied by the Mac helper) and every project's CLAUDE.md (projects/, copied by this script). The weekly
+(local.md) and every project's CLAUDE.md (projects/, copied by this script). The weekly
 watch reads them side by side and suggests moving a rule that two or more projects repeat into the master
 (the owner, 7 December 2026).
 

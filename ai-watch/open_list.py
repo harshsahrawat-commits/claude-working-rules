@@ -116,6 +116,11 @@ def _left(data, name):
             for c in report.get("for_threads") or [] if c["finding"] == finding]
 
 
+def _new_enough(have, need):
+    parts = lambda v: [int(n) for n in re.findall(r"\d+", v or "")]
+    return bool(parts(have)) and parts(have) >= parts(need)
+
+
 def update(state, data, today):
     """Read the runs not read before, close what was settled by itself, and return the new state."""
     items = state.setdefault("items", [])
@@ -146,8 +151,13 @@ def update(state, data, today):
             if a["state"] == "changed"}
     held = {f"{a['run']}/{a['finding']}": a["why"] for a in _json(os.path.join(data, "applied.json"), [])
             if a["state"] == "held"}
+    mac = _json(os.path.join(data, "places-kept", "facts", "mac-today.json"), {})
     for item in items:
         if item["closed"]:
+            continue
+        needs = item.get("mac_needs")            # versions the Mac has to have; the Mac's own daily facts show them
+        if needs and all(_new_enough(mac.get(tool), version) for tool, version in needs.items()):
+            item.update(closed=today, how="the Mac has the versions it needs")
             continue
         item["held"] = next((held[i] for i in item["from"] if i in held), "")
         if item["outcome"] == "fix_now" and any(i in made for i in item["from"]) and not item.get("part_done"):

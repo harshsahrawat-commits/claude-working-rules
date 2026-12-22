@@ -122,6 +122,17 @@ class TheList(Base):
         self.assertEqual([i["id"] for i in self.items()], ["2026-12-23T020000Z/F02"])
         self.assertIn("The old line is gone.", self.page())
 
+    def test_a_date_about_the_macs_versions_closes_when_the_mac_shows_them_and_not_before(self):
+        self.a_run(record("F01", "do_by_a_date", by_date="2027-02-16"))
+        self.main()
+        state = self.state()
+        state["items"][0]["mac_needs"] = {"claude_code": "2.1.345", "claude_desktop": "19.9903.1"}
+        self.put("open-list.json", state)
+        for code, desktop, still_open in (("2.1.330", "19.39161.7", 1), ("2.1.356", "", 1), ("2.1.356", "19.39161.7", 0)):
+            self.put("places-kept/facts/mac-today.json", {"claude_code": code, "claude_desktop": desktop})
+            self.main()
+            self.assertEqual(len(self.items()), still_open, code)
+
     def test_a_record_kept_under_another_name_is_listed_too(self):
         self.a_run(record("F01", "fix_now"))
         self.put("days/2026-12-23/watch/2026-12-23T020000Z/accepted/misfiled-record-F02.json", record("F02", "fix_now"))
