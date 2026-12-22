@@ -1,0 +1,30 @@
+{
+  "about": "A trial of the AI watch (ai-watch/trial.py), started by a push of this file to main. `code` is the commit whose programs and agents' instructions are tried; `inputs_ref` is the branch of the private repository that holds trials/<trial>/. ceiling_cents is the most all runs of this trial may cost together.",
+  "trial": "second-1",
+  "code": "d59099c9b9aef1a56579c89f9b68e787b3adc8fb",
+  "inputs_ref": "claude/project-thread-ndp1y8",
+  "ceiling_cents": 600,
+  "arms": [
+    {
+      "name": "look",
+      "kind": "second",
+      "only": [
+        "F31",
+        "F45",
+        "F47",
+        "F76",
+        "F84",
+        "F03"
+      ],
+      "roles": {
+        "second": {
+          "model": "claude-opus-5-6",
+          "effort": "high",
+          "cap_cents": 100,
+          "minutes": 20,
+          "batch": 20
+        }
+      }
+    }
+  ]
+}
