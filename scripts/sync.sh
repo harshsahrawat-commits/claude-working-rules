@@ -36,18 +36,30 @@ same_at() { # repo ref file -> 0 when the file at that ref already holds this co
 }
 all_same_at() { local x; for x in $FILES; do same_at "$1" "$2" "$x" || return 1; done; }
 merge_or_queue() { # repo number: let GitHub merge when the checks pass; where it can't, merge only a copy whose checks passed
-  local pull id state sha written
+  local pull id sha age
+  outcome=waiting state=
   pull=$(gh api "repos/$1/pulls/$2" --jq '[.node_id, .mergeable_state, .head.sha] | join(" ")')
   read -r id state sha <<<"$pull"
-  gh api graphql -f query='mutation($id:ID!){enablePullRequestAutoMerge(input:{pullRequestId:$id,mergeMethod:SQUASH}){clientMutationId}}' -f id="$id" >/dev/null 2>&1 && return
+  gh api graphql -f query='mutation($id:ID!){enablePullRequestAutoMerge(input:{pullRequestId:$id,mergeMethod:SQUASH}){clientMutationId}}' -f id="$id" >/dev/null 2>&1 \
+    && { outcome=queued; return; }
   # "clean" means every check GitHub knows of has passed ("unstable": one is running or failed). In a
-  # commit's first ten minutes its checks may not have started, so that copy waits for the next round.
+  # commit's first ten minutes its checks may not have started, so that copy waits for the next round;
+  # so does one whose age can't be read.
   if [ "$state" = clean ]; then
-    written=$(date -d "$(gh api "repos/$1/commits/$sha" --jq .commit.committer.date)" +%s 2>/dev/null)
-    [ -n "$written" ] && [ $(( $(date +%s) - written )) -ge 600 ] \
-      && gh api -X PUT "repos/$1/pulls/$2/merge" -f merge_method=squash -f sha="$sha" >/dev/null 2>&1 && return
+    age=$(gh api "repos/$1/commits/$sha" --jq 'now - (.commit.committer.date | fromdateiso8601) | floor' 2>/dev/null)
+    [[ "$age" =~ ^[0-9]+$ ]] && [ "$age" -ge 600 ] \
+      && gh api -X PUT "repos/$1/pulls/$2/merge" -f merge_method=squash -f sha="$sha" >/dev/null 2>&1 \
+      && { outcome=merged; return; }
   fi
-  echo "  note $1#$2: waiting (its checks have not all passed yet; the next round looks again)"
+  echo "  note $1#$2: waiting (GitHub says '$state'; the next round looks again)"
+}
+next_round() { # repo number: a copy that already waits
+  merge_or_queue "$1" "$2"
+  # Bringing the branch up to date makes a new commit, whose checks and ten minutes start again. So where
+  # the robot merges the copy itself, that happens only when GitHub refuses a branch that is behind.
+  if [ $outcome = queued ] || { [ $outcome = waiting ] && [ "$state" = behind ]; }; then
+    gh api -X PUT "repos/$1/pulls/$2/update-branch" >/dev/null 2>&1
+  fi
 }
 repos=${REPOS:-$(gh api --paginate /installation/repositories --jq '.repositories[] | select(.archived|not) | .full_name')}
 fail=0
@@ -68,9 +80,8 @@ for r in $repos; do
     continue
   fi
   if [ -n "$pr" ] && all_same_at "$r" "$BR"; then
-    # This copy is already waiting: only bring the branch up to date with the default branch.
-    [ "${DRY_RUN:-}" = 1 ] || gh api -X PUT "repos/$r/pulls/$pr/update-branch" >/dev/null 2>&1
-    echo "wait  $r#$pr"; merge_or_queue "$r" "$pr"; continue
+    # This copy is already waiting.
+    echo "wait  $r#$pr"; [ "${DRY_RUN:-}" = 1 ] || next_round "$r" "$pr"; continue
   fi
   if [ "${DRY_RUN:-}" = 1 ]; then echo "would $r"; continue; fi
   # Build one commit on top of the default branch that holds both copies, then move the branch to it in
