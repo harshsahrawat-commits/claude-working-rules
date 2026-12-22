@@ -112,7 +112,7 @@ class Queue(unittest.TestCase):
             put(os.path.join(tmp, "day", "index.json"), {"day": "2026-12-22", "items": []})
             put(os.path.join(tmp, "places", "README.md"), "places")
 
-            def run_role(entry, folder, out_dir):
+            def run_role(entry, folder, out_dir, again=None):
                 if entry["role"] == "reader":
                     put(os.path.join(out_dir, "outputs", "findings.json"),
                         {"items": [{"item": "01", "main_point": "x"}, {"item": "02", "main_point": "y"}],
@@ -216,8 +216,8 @@ class Plan(unittest.TestCase):
 
 class StubChecks:
     """Accepts what is listed in `refuse` as refused and everything else, so the run's order can be tested."""
-    def __init__(self, refuse=()):
-        self.refuse = set(refuse)
+    def __init__(self, refuse=(), refuse_records=()):
+        self.refuse, self.refuse_records = set(refuse), set(refuse_records)
 
     def Snapshot(self, root):
         return None
@@ -235,7 +235,12 @@ class StubChecks:
         return [d for d in docs.values() if d], problems
 
     def check_records(self, records, findings, snap):
-        return self._result([r["finding"] for r in records])
+        result = self._result([r["finding"] for r in records])
+        bad = [r["finding"] for r in records if r["finding"] in self.refuse_records and not r.get("fixed")]
+        result["accepted"] = [i for i in result["accepted"] if i not in bad]
+        result["refused"] += bad
+        result["problems"] = [{"id": i, "line": "places", "code": "x", "say": "the places entry is wrong"} for i in bad]
+        return result
 
     def check_verdicts(self, doc, records, snap):
         return self._result([v["finding"] for v in doc["verdicts"]])
@@ -247,7 +252,7 @@ class RunPart(unittest.TestCase):
         self.part, self.out = os.path.join(self.tmp, "part"), os.path.join(self.tmp, "out")
         put(os.path.join(self.part, "day", "index.json"), {"day": "2026-12-22", "items": []})
         put(os.path.join(self.part, "places", "README.md"), "places")
-        self.ran, self.carried = [], []
+        self.ran, self.carried, self.told, self.corrects = [], [], [], {}
         self.writes = {
             "reader": {"findings.json": {"day": "2026-12-22", "items": [],
                                          "findings": [{"id": "F01"}, {"id": "F02"}]}},
@@ -266,13 +271,17 @@ class RunPart(unittest.TestCase):
         else:
             sys.modules.pop("checks", None)
 
-    def go(self, refuse=()):
-        sys.modules["checks"] = StubChecks(refuse)
+    def go(self, refuse=(), refuse_records=()):
+        sys.modules["checks"] = StubChecks(refuse, refuse_records)
 
-        def run_role(entry, folder, out_dir):
+        def run_role(entry, folder, out_dir, again=None):
             self.ran.append((entry["role"], sorted(os.listdir(folder))))
             for name, doc in self.writes.get(entry["role"], {}).items():
                 put(os.path.join(out_dir, "outputs", name), doc)
+            if again is not None:
+                self.told.append(again(os.path.join(out_dir, "outputs")))
+                for name, doc in self.corrects.items() if self.told[-1] else ():
+                    put(os.path.join(out_dir, "outputs", name), doc)
             return {"end": "end_turn", "cost_cents": 10}
 
         def carry(*args):
@@ -328,7 +337,7 @@ class RunPart(unittest.TestCase):
             raise RuntimeError("a later step broke")
         sys.modules["checks"] = StubChecks()
         result = {}
-        def run_role(entry, folder, out_dir):
+        def run_role(entry, folder, out_dir, again=None):
             for name, doc in self.writes[entry["role"]].items():
                 put(os.path.join(out_dir, "outputs", name), doc)
             return {"end": "end_turn", "cost_cents": 5}
@@ -345,7 +354,7 @@ class RunPart(unittest.TestCase):
     def test_a_judge_that_ran_out_of_time_says_what_it_left_and_is_not_repeated(self):
         sys.modules["checks"] = StubChecks()
 
-        def run_role(entry, folder, out_dir):
+        def run_role(entry, folder, out_dir, again=None):
             for name, doc in self.writes[entry["role"]].items() if entry["role"] == "reader" else ():
                 put(os.path.join(out_dir, "outputs", name), doc)
             return {"end": "end_turn" if entry["role"] == "reader" else "ran_out_of_time", "cost_cents": 5}
@@ -364,6 +373,66 @@ class RunPart(unittest.TestCase):
             lines = json.load(f)
         self.assertEqual(lines[0], {"finding": "F01", "outcome": "fix_now", "second_reader": "stands",
                                     "line": "One line."})
+
+    def test_a_judge_whose_records_are_refused_is_told_why_and_its_corrected_record_counts(self):
+        self.corrects = {"again-record-F02.json": {"finding": "F02", "outcome": "told_to_you", "fixed": True}}
+        result = self.go(refuse_records=["F02"])
+        self.assertEqual(len(self.told), 1)
+        self.assertIn("F02", self.told[0])
+        self.assertIn("the places entry is wrong", self.told[0])
+        self.assertIn("/mnt/session/outputs/again-record-F02.json", self.told[0])
+        self.assertNotIn("again-record-F01.json", self.told[0])
+        self.assertEqual(result["counts"]["records"], [2, 2])
+        self.assertEqual(result["counts"]["corrected"], [1, 1])
+        self.assertEqual(result["problems"], [])
+        with open(os.path.join(self.out, "accepted", "record-F02.json"), encoding="utf-8") as f:
+            self.assertTrue(json.load(f)["fixed"])
+
+    def test_a_judge_whose_records_all_hold_is_asked_nothing_more(self):
+        result = self.go()
+        self.assertEqual(self.told, [None])
+        self.assertNotIn("corrected", result["counts"])
+
+    def test_a_judge_that_left_a_finding_without_a_record_is_asked_for_it(self):
+        gone = self.writes["judge"].pop("record-F02.json")
+        self.corrects = {"again-record-F02.json": dict(gone, fixed=True)}
+        result = self.go()
+        self.assertIn("F02", self.told[0])
+        self.assertEqual(result["counts"]["records"], [2, 2])
+
+    def test_a_correction_never_replaces_a_record_that_held(self):
+        self.corrects = {"again-record-F01.json": {"finding": "F01", "outcome": "not_for_us", "fixed": True},
+                         "again-record-F02.json": {"finding": "F02", "outcome": "told_to_you", "fixed": True}}
+        self.go(refuse_records=["F02"])
+        with open(os.path.join(self.out, "accepted", "record-F01.json"), encoding="utf-8") as f:
+            self.assertEqual(json.load(f)["outcome"], "fix_now")
+
+    def test_a_record_that_held_under_another_findings_name_survives_a_correction_of_that_name(self):
+        self.writes["judge"] = {"record-F01.json": self.writes["judge"]["record-F02.json"]}
+        self.corrects = {"again-record-F01.json": {"finding": "F01", "outcome": "told_to_you"}}
+        self.assertEqual(self.go()["counts"]["records"], [2, 2])
+        with open(os.path.join(self.out, "accepted", "record-F01.json"), encoding="utf-8") as f:
+            self.assertEqual(json.load(f)["finding"], "F01")
+
+    def test_a_judge_whose_file_is_not_valid_json_is_told_so(self):
+        self.writes["judge"]["record-F02.json"] = None
+        self.go()
+        self.assertIn("record-F02.json is not valid JSON", self.told[0])
+        self.assertNotIn("it has no record", self.told[0])
+
+    def test_a_correction_filed_under_another_findings_name_changes_nothing(self):
+        self.corrects = {"again-record-F02.json": {"finding": "F01", "outcome": "not_for_us", "fixed": True}}
+        result = self.go(refuse_records=["F02"])
+        self.assertEqual(result["counts"]["records"], [1, 2])
+        with open(os.path.join(self.out, "for-the-owner.json"), encoding="utf-8") as f:
+            self.assertEqual([(x["finding"], x["outcome"]) for x in json.load(f)], [("F01", "fix_now")])
+
+    def test_a_correction_that_is_refused_too_leaves_the_finding_without_a_record(self):
+        self.corrects = {"again-record-F02.json": {"finding": "F02", "outcome": "told_to_you"}}
+        result = self.go(refuse_records=["F02"])
+        self.assertEqual(result["counts"]["records"], [1, 2])
+        self.assertEqual(result["counts"]["corrected"], [0, 1])
+        self.assertEqual(sorted(os.listdir(os.path.join(self.out, "accepted"))), ["record-F01.json"])
 
 
 class Report(unittest.TestCase):

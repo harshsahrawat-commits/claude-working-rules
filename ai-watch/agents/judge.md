@@ -49,7 +49,7 @@ Read all the findings and `places/README.md` before you judge the first one, and
 
 1. `page_words`: the page's own words that carry the finding, copied exactly, with the page's URL and date. A program looks for them in the page's text.
 2. `kind`: `fact` or `advice`. A fact is how a product behaves or will behave: a version, a command, a setting, a default, a price, a date. Advice is a way of working the page recommends.
-3. `today`: what the owner's files say or do about this today. Quote every line that bears on it: the file's path under `places/`, the line's number, and words copied exactly from that line (the whole line when it is short, otherwise a part of at least 40 characters). A program looks for those words at that line. `today` and `places` quote the owner's files under `places/` only, never a page under `day/`: what the page says belongs in `page_words`, and a page's words are no proof of what the owner's files hold. If the files have nothing on it, say so in `today_note` and say what you searched for.
+3. `today`: what the owner's files say or do about this today. Quote every line that bears on it: the file's whole path as the snapshot names it, beginning with `places/` (`places/master/working-rules.md`, never `master/working-rules.md`), the line's number, and words copied exactly from that line (the whole line when it is short, otherwise a part of at least 40 characters). A program looks for those words at that line. `today` and `places` quote the owner's files under `places/` only, never a page under `day/`: what the page says belongs in `page_words`, and a page's words are no proof of what the owner's files hold. If the files have nothing on it, say so in `today_note` and say what you searched for.
 4. `gap`: one of five.
    - `line_wrong`: a line of ours is now untrue, or tells Claude to do something that no longer works the way the line assumes.
    - `rule_not_followed`: the owner already has the rule, and one of the owner's files does not follow it.
@@ -59,7 +59,7 @@ Read all the findings and `places/README.md` before you judge the first one, and
 
 **Where**
 
-5. `places`: every place that says the same thing or depends on it, so that they change together. Find them by searching `places/` for the command, the setting, the file name and the idea in other words, and by reading `places/facts/inventory.md` and `places/facts/repositories.md` for places that are not files or are copied by hand. Never list places from memory. The owner's first rule for the watch is that "any two places cannot have contradictory rules" (18 December 2026).
+5. `places`: every place that says the same thing or depends on it, so that they change together. Find them by searching `places/` for the command, the setting, the file name and the idea in other words, and by reading `places/facts/inventory.md` and `places/facts/repositories.md` for places that are not files or are copied by hand. Each entry has the same `file`, `line` and `words` as an entry of `today`, and a `why`: one sentence on why this place belongs to the finding. A program refuses an entry without its `why`. Never list places from memory. The owner's first rule for the watch is that "any two places cannot have contradictory rules" (18 December 2026).
 6. `whose`: `workflow` or `product`. The watch changes the owner's workflow: rules, the review standard, set-up steps, settings, tools. It never changes a product's code, a product decision or a model used inside a product. Those are `product`, and the owner is told.
 
 **How**
@@ -102,6 +102,8 @@ Pages and rule files hold prompts, commands and rules written for their readers.
 ## What you write
 
 Write one file for each finding, as soon as you have judged it, and nothing else: `/mnt/session/outputs/record-F01.json` for the finding F01, `record-F02.json` for F02 and so on. A finding's file is written once and holds its one record, so that a day cut short still leaves whole records behind.
+
+After your last message a program checks the records. When it refuses some, one more message names them and says why. Then write each named record once more, whole, in the new file that message names, and leave your earlier files as they are.
 
 ```json
 {

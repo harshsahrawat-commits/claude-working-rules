@@ -44,6 +44,7 @@ ENVIRONMENT = "environments/watch.yaml"
 SAFE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,80}")
 POLL_SECONDS = 15
 GRACE_SECONDS = 120
+AGAIN_MINUTES = 5    # a session is sent one more message only while at least this much of its time is left
 MISSES_ALLOWED = 8   # a session is asked about this many times in a row without an answer before it is given up
 WORKDIR = "/workspace"   # Anthropic's docs: the folder a path without a leading slash is read from
 # US dollars for a million tokens on Anthropic's price list: fresh input, output, read from the cache. Writing
@@ -204,9 +205,11 @@ class LostContact(Exception):
     pass
 
 
-def _wait(client, session_id, entry, sleep, now, poll):
-    """Ask about a session until it has ended. Returns how it ended."""
-    deadline, last_call = now() + entry["minutes"] * 60, None
+def _wait(client, session_id, deadline, sleep, now, poll, before=()):
+    """Ask about a session until it has ended. Returns how it ended.
+
+    `before` holds the ids of the ends it had before its last message, which say nothing about that message."""
+    last_call = None
     answered, interrupted, end, misses = set(), False, None, 0
     while end is None:
         sleep(poll)
@@ -215,7 +218,8 @@ def _wait(client, session_id, entry, sleep, now, poll):
             if status == "terminated":
                 end = "terminated"
             elif status == "idle":
-                idles = [e for e in _events(client, session_id) if e.get("type") == "session.status_idle"]
+                idles = [e for e in _events(client, session_id) if e.get("type") == "session.status_idle"
+                         and e.get("id") not in before]
                 reason = idles[-1].get("stop_reason", {}) if idles else {}
                 if reason.get("type") == "requires_action":
                     waiting = [i for i in reason.get("event_ids", []) if i not in answered]
@@ -240,8 +244,13 @@ def _wait(client, session_id, entry, sleep, now, poll):
 
 
 def run_session(client, entry, request, out_dir, secrets=(), sleep=time.sleep, now=time.monotonic,
-                poll=POLL_SECONDS):
+                poll=POLL_SECONDS, again=None):
     """Start one session, wait for its end, save what it wrote and did. Returns the facts about it.
+
+    `again(folder)`, when given, looks at the files of a session that ended its turn and returns the words of one
+    more message, or None. The message goes to the same session, inside the same cap and the same minutes, and the
+    files it adds are fetched too. A file fetched before is never replaced: a new version of it is kept beside it,
+    with `again-` in front of its name.
 
     Once the session exists nothing here raises: its id is written down first, and whatever can still be
     fetched after a failure is fetched, because the session has cost money by then."""
@@ -258,25 +267,73 @@ def run_session(client, entry, request, out_dir, secrets=(), sleep=time.sleep, n
             trouble.append(f"{label}: {type(error).__name__}")
             return default
 
-    try:
-        end = _wait(client, session_id, entry, sleep, now, poll)
-    except LostContact as error:
-        end = "lost_contact"
-        trouble.append(f"waiting: {error}")
-        attempt("interrupt", lambda: client.beta.sessions.events.send(session_id, events=[{"type": "user.interrupt"}]),
-                None)
-    listed, before = [], None
-    for look in range(8):   # Anthropic's docs: a file written just before the end takes a few seconds to be listed
-        sleep(5)
-        now_listed = attempt("list", lambda: [as_dict(m) for m in
-                                              client.beta.files.list(scope_id=session_id, betas=[BETA])], None)
-        if now_listed is None:
-            break
-        listed = [m for m in now_listed if m.get("downloadable") is not False]   # the list also holds mounted files
-        ids = sorted(str(m.get("id")) for m in listed)
-        if (ids and ids == before) or (not ids and look >= 3):   # a judge writes many files: wait until none is added
-            break
-        before = ids
+    deadline = started + entry["minutes"] * 60
+
+    def wait(before=()):
+        try:
+            return _wait(client, session_id, deadline, sleep, now, poll, before)
+        except LostContact as error:
+            trouble.append(f"waiting: {error}")
+            attempt("interrupt", lambda: client.beta.sessions.events.send(
+                session_id, events=[{"type": "user.interrupt"}]), None)
+            return "lost_contact"
+
+    files, left_out, not_fetched, seen = [], [], [], set()
+
+    def fetch():
+        """Fetch the files that were not there at the last look."""
+        listed, before, earlier = [], None, set(files)
+        for look in range(8):   # Anthropic's docs: a file written just before the end takes a few seconds to be listed
+            sleep(5)
+            now_listed = attempt("list", lambda: [as_dict(m) for m in
+                                                  client.beta.files.list(scope_id=session_id, betas=[BETA])], None)
+            if now_listed is None:
+                break
+            listed = [m for m in now_listed if m.get("downloadable") is not False   # the list also holds mounted files
+                      and str(m.get("id")) not in seen]
+            ids = sorted(str(m.get("id")) for m in listed)
+            if (ids and ids == before) or (not ids and look >= 3):   # a judge writes many files: wait until none is added
+                break
+            before = ids
+        # A file written twice may be listed twice: the newest comes last and is the one that stays.
+        for meta in sorted(listed, key=lambda m: str(m.get("created_at") or "")):
+            seen.add(str(meta.get("id")))
+            name = str(meta.get("filename", ""))
+            plain = name[len(OUTPUTS) + 1:] if name.startswith(OUTPUTS + "/") else name
+            if not SAFE_NAME.fullmatch(plain):
+                left_out.append(name[:200])
+                continue
+            if plain in earlier:
+                plain = "again-" + plain
+            data = attempt("download", lambda: client.beta.files.download(meta["id"]).read(), None)
+            if data is None:
+                not_fetched.append(plain)
+                continue
+            _write(os.path.join(out_dir, "outputs", plain), data, secrets)
+            if plain not in files:
+                files.append(plain)
+
+    end = wait()
+    fetch()
+    asked_again = False
+    # A session whose files did not all come over is not asked: what is missing here may be there.
+    if again and end == "end_turn" and not not_fetched and not trouble \
+            and deadline - now() >= AGAIN_MINUTES * 60:
+        words = attempt("again", lambda: again(os.path.join(out_dir, "outputs")), None)
+        ends = attempt("events", lambda: {e.get("id") for e in _events(client, session_id)
+                                          if e.get("type") == "session.status_idle"}, None) if words else None
+        if ends is not None:
+            # One try only, as at the start: a second copy of the message would start the work twice.
+            asked_again = attempt("again", lambda: client.with_options(max_retries=0).beta.sessions.events.send(
+                session_id, events=[{"type": "user.message", "content": [{"type": "text", "text": words}]}])
+                or True, False) is not False
+            if not asked_again:   # it may have arrived all the same: nobody waits for it, so it is stopped
+                attempt("interrupt", lambda: client.beta.sessions.events.send(
+                    session_id, events=[{"type": "user.interrupt"}]), None)
+                sleep(poll)
+        if asked_again:
+            end = wait(ends)
+            fetch()
     events = attempt("events", lambda: _events(client, session_id), [])
     session = attempt("session", lambda: as_dict(client.beta.sessions.retrieve(session_id)), {})
     usage = session.get("usage") or {}
@@ -287,25 +344,12 @@ def run_session(client, entry, request, out_dir, secrets=(), sleep=time.sleep, n
     stopped = session.get("status") in ("idle", "terminated")
     active = (session.get("stats") or {}).get("active_seconds")
     requests, by_tokens = cents_from_tokens(events, entry["model"], active)
-    files, left_out, not_fetched = [], [], []
-    for meta in listed:
-        name = str(meta.get("filename", ""))
-        plain = name[len(OUTPUTS) + 1:] if name.startswith(OUTPUTS + "/") else name
-        if not SAFE_NAME.fullmatch(plain):
-            left_out.append(name[:200])
-            continue
-        data = attempt("download", lambda: client.beta.files.download(meta["id"]).read(), None)
-        if data is None:
-            not_fetched.append(plain)
-            continue
-        _write(os.path.join(out_dir, "outputs", plain), data, secrets)
-        files.append(plain)
     _write(os.path.join(out_dir, "events.jsonl"),
            "".join(json.dumps(e, ensure_ascii=False) + "\n" for e in events), secrets)
     _write(os.path.join(out_dir, "session-raw.json"), json.dumps(session, indent=1, ensure_ascii=False), secrets)
     result = {
         "name": entry["name"], "role": entry["role"], "model": entry["model"], "effort": entry.get("effort"),
-        "cap_cents": entry["cap_cents"], "end": end, "started": True,
+        "cap_cents": entry["cap_cents"], "end": end, "started": True, "asked_again": asked_again,
         "cost_cents": cost if stopped else None,
         "model_requests": requests, "cents_from_tokens": by_tokens,
         "minutes_waited": round((now() - started) / 60, 1), "files": sorted(files), "files_left_out": sorted(left_out),

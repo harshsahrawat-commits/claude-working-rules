@@ -81,6 +81,6 @@ Write one file, `/mnt/session/outputs/verdicts.json`, and nothing else:
 }
 ```
 
-Write a verdict for every record, in the records' order. In `evidence`, quote a line of a file under `places/` by its path, its line number and words copied exactly from that line (the whole line when it is short, otherwise at least 40 characters); a quote from a page uses the item's path under `day/` as its file, needs no line number, and is a whole line of the page or at least 40 characters of it. A program opens every piece of evidence, and a `wrong` with no evidence that can be opened is refused.
+Write a verdict for every record, in the records' order. In `evidence`, quote a line of a file under `places/` by its whole path, beginning with `places/`, its line number and words copied exactly from that line (the whole line when it is short, otherwise at least 40 characters); a quote from a page uses the item's path under `day/` as its file, needs no line number, and is a whole line of the page or at least 40 characters of it. A program opens every piece of evidence, and a `wrong` with no evidence that can be opened is refused.
 
 End your last message with one line: `Problem report: none`, or `Problem report:` followed by what went wrong, which record it concerns and what is left undone.

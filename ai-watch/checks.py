@@ -214,6 +214,17 @@ def _file_line(snap, path, number):
     return lines[number - 1], None
 
 
+def _not_there(snap, path, number, code):
+    """What was wrong with a file or a line number, in words the agent that wrote it can act on."""
+    if code == "line_not_in_file" and (isinstance(number, bool) or not isinstance(number, int)):
+        return f"{str(path)[:80]!r}: line is {str(number)[:20]!r}, and has to be one whole number with no quote marks"
+    if code == "line_not_in_file":
+        return f"{str(path)[:80]!r} has no line {str(number)[:8]}"
+    whole = f"places/{path}"
+    named = f"; its whole path is {whole!r}" if snap.read(whole) is not None else ""
+    return f"no file here is named {str(path)[:80]!r} (line {str(number)[:8]}){named}"
+
+
 def _quoted_line(rep, snap, who, line_name, entry, need=("file", "line", "words"), pages=False):
     """One {file, line, words} entry of today, places or evidence.
 
@@ -249,7 +260,7 @@ def _quoted_line(rep, snap, who, line_name, entry, need=("file", "line", "words"
         return
     line, code = _file_line(snap, path, number)
     if code:
-        rep.problem(who, line_name, code, f"{str(path)[:80]!r} line {str(number)[:8]}")
+        rep.problem(who, line_name, code, _not_there(snap, path, number, code))
         return
     if words not in line:
         if loosen(words) and loosen(words) in loosen(line):
@@ -379,7 +390,7 @@ def _change(rep, snap, who, change, outcome, done):
         return
     line, code = _file_line(snap, path, number)
     if code:
-        rep.problem(who, "changes", code, f"{str(path)[:80]!r} line {str(number)[:8]}")
+        rep.problem(who, "changes", code, _not_there(snap, path, number, code))
         return
     where = f"{path}:{number}"
     slot = (path, number, "after" if action == "add_after" else "line")

@@ -59,7 +59,8 @@ class Thing:
 class StandIn:
     """Stands in for anthropic.Anthropic(): client.beta.sessions, .sessions.events and .files."""
 
-    def __init__(self, polls, files=None, cost="37", files_late=0, listings=None, broken=(), refusal=None):
+    def __init__(self, polls, files=None, cost="37", files_late=0, listings=None, broken=(), refusal=None,
+                 lost_answers=0):
         self.refusal = refusal            # the status Anthropic refuses a start with; None: no answer came back
         self.tries, self.started_with = None, []   # how often a call may be tried again, and what each start had
         self.files_late = files_late      # how many times the files are asked for before they are listed
@@ -69,7 +70,8 @@ class StandIn:
         self.now_events = []
         self.files_held = files if files is not None else {"findings.json": b'{"findings": []}'}
         self.cost = cost
-        self.created, self.sent = [], []
+        self.created, self.sent, self.sent_with = [], [], []   # and how often each message may be tried again
+        self.lost_answers = lost_answers  # this many messages arrive without their answer coming back
         self.beta = self
         self.sessions = self
         self.events = self
@@ -119,6 +121,9 @@ class StandIn:
         if "send" in self.broken:
             raise RuntimeError("nothing can be sent")
         self.sent.extend(events)
+        self.sent_with.append(self.tries)
+        if len(self.sent_with) <= self.lost_answers:
+            raise RuntimeError("no answer came back")
 
     def download(self, file_id, **kw):
         if "download:" + file_id[len("file_"):] in self.broken:
@@ -306,6 +311,70 @@ class Run(unittest.TestCase):
         r = self.run_it(StandIn([("terminated", [{"type": "session.error", "id": "e", "error": {"type": "x"}}])]))
         self.assertEqual(r["end"], "terminated")
         self.assertEqual(r["errors"], ["x"])
+
+    def ask_again(self, client, again):
+        clock = Clock()
+        return mt.run_session(client, self.entry, self.request, self.out, secrets=[TOKEN], sleep=clock.sleep,
+                              now=clock.now, again=again)
+
+    def test_a_finished_session_is_sent_one_more_message_and_its_new_files_are_fetched(self):
+        first, second = dict(idle("end_turn"), id="one"), dict(idle("end_turn"), id="two")
+        # Right after the message the session still shows its first end, which must not be taken for the second.
+        client = StandIn([("idle", [first]), ("idle", [first]), ("running", [first]), ("idle", [first, second])],
+                         files={"record-F01.json": b"{}"}, cost="40")
+        seen = []
+
+        def again(folder):
+            seen.append(sorted(os.listdir(folder)))
+            client.files_held["again-record-F01.json"] = b'{"finding": "F01"}'
+            return "Write F01 once more."
+
+        r = self.ask_again(client, again)
+        self.assertEqual(seen, [["record-F01.json"]])
+        self.assertEqual([(e["type"], e["content"][0]["text"]) for e in client.sent],
+                         [("user.message", "Write F01 once more.")])
+        self.assertEqual((r["end"], r["asked_again"], r["cost_cents"]), ("end_turn", True, 40))
+        self.assertEqual(r["files"], ["again-record-F01.json", "record-F01.json"])
+        self.assertEqual(client.polls, [("idle", [first, second])])
+
+    def test_a_session_with_nothing_to_put_right_is_sent_no_message(self):
+        client = StandIn([("idle", [idle("end_turn")])])
+        r = self.ask_again(client, lambda folder: None)
+        self.assertEqual((client.sent, r["asked_again"], r["end"]), ([], False, "end_turn"))
+
+    def test_a_session_stopped_by_its_cap_is_not_asked_again(self):
+        client = StandIn([("idle", [idle("budget_reached")])])
+        self.ask_again(client, lambda folder: self.fail("it was asked"))
+        self.assertEqual(client.sent, [])
+
+    def test_a_message_that_cannot_be_sent_leaves_what_the_session_wrote(self):
+        r = self.ask_again(StandIn([("idle", [idle("end_turn")])], broken=("send",)), lambda folder: "Once more.")
+        self.assertEqual((r["end"], r["asked_again"], r["files"]), ("end_turn", False, ["findings.json"]))
+        self.assertEqual(r["trouble"], ["again: RuntimeError", "interrupt: RuntimeError"])
+
+    def test_a_message_whose_answer_was_lost_is_sent_once_and_the_session_is_stopped(self):
+        client = StandIn([("idle", [idle("end_turn")])], lost_answers=1)
+        r = self.ask_again(client, lambda folder: "Once more.")
+        self.assertEqual([e["type"] for e in client.sent], ["user.message", "user.interrupt"])
+        self.assertEqual(client.sent_with, [0, None])
+        self.assertFalse(r["asked_again"])
+
+    def test_a_session_almost_out_of_time_is_not_asked_again(self):
+        # 20 minutes are 80 looks, 15 seconds apart; this one ends its turn after 17 minutes.
+        client = StandIn([("running", [])] * 68 + [("idle", [idle("end_turn")])])
+        r = self.ask_again(client, lambda folder: self.fail("it was asked"))
+        self.assertEqual((client.sent, r["end"]), ([], "end_turn"))
+
+    def test_a_file_written_again_after_the_message_is_kept_beside_the_first(self):
+        client = StandIn([("idle", [dict(idle("end_turn"), id="one")]),
+                          ("idle", [dict(idle("end_turn"), id="one"), dict(idle("end_turn"), id="two")])],
+                         files={"record-F01.json": b"{}"})
+
+        def again(folder):
+            client.files_held["/mnt/session/outputs/record-F01.json"] = b'{"finding": "F01"}'
+            return "Once more."
+
+        self.assertEqual(self.ask_again(client, again)["files"], ["again-record-F01.json", "record-F01.json"])
 
     def test_a_file_that_cannot_be_downloaded_or_has_a_strange_name_is_left_out(self):
         client = StandIn([("idle", [idle("end_turn")])],

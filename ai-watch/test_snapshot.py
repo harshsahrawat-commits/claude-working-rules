@@ -49,6 +49,10 @@ class SnapshotTest(unittest.TestCase):
         self.assertEqual(self.read("projects/bAIyo2/CLAUDE.md"), "baiyo rules\n")
         self.assertIn("2026-12-22", self.read("README.md"))
 
+    def test_the_read_me_shows_a_whole_path_that_is_a_file_of_the_snapshot(self):
+        snapshot.build(self.master, self.kept, self.out, "2026-12-22")
+        self.assertIn("`places/master/working-rules.md`", self.read("README.md"))
+
     def test_the_list_of_whole_files_comes_from_the_fixed_table(self):
         put(self.kept, "facts/whole-files.json", json.dumps({"Z9": ["places/x.md"]}))
         snapshot.build(self.master, self.kept, self.out, "2026-12-22")

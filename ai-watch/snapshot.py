@@ -144,7 +144,8 @@ A snapshot of the places the owner's way of working lives in, taken on {day}.
 - `facts/`: what no rule file shows. `inventory.md` lists every place by id, `mac.md` the tools on the Mac,
   `repositories.md` what a search of each repository found.
 
-Quote a line of a file here by its path under `places/`, its line number and its words.
+Quote a line of a file here by its whole path, its line number and its words. The whole path begins with
+`places/`: the first file above is `places/master/working-rules.md`, not `master/working-rules.md`.
 
 A place of the inventory that `facts/whole-files.json` lists is a file here: a change there quotes a line of
 that file. Every other place has parts that are not files here, and a thread changes those from the watch's list.

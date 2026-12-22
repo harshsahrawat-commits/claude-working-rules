@@ -287,6 +287,16 @@ class Records(Base):
         r = self.records(lambda x: x["today"][0].update(file="places/master/nowhere.md"))
         self.assertEqual(self.codes(r), ["file_not_in_snapshot"])
 
+    def test_a_path_without_the_places_folder_in_front_is_refused_with_its_whole_path(self):
+        result = self.records(lambda x: x["today"][0].update(file="master/working-rules.md"))
+        self.assertEqual(result["refused"], ["F01"])
+        self.assertIn("its whole path is 'places/master/working-rules.md'", result["problems"][0]["say"])
+
+    def test_a_line_number_written_as_text_is_refused_with_what_is_wrong(self):
+        result = self.records(lambda x: x["today"][0].update(line="3"))
+        self.assertEqual(self.codes(result), ["line_not_in_file"])
+        self.assertIn("one whole number", result["problems"][0]["say"])
+
     def test_a_path_that_leaves_the_snapshot_is_refused_without_being_opened(self):
         for path in ("../outside.md", "/etc/hostname", "places/../../outside.md", "notes/x.md"):
             r = self.records(lambda x, p=path: x["today"][0].update(file=p))

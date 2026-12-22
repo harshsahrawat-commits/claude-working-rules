@@ -7,7 +7,8 @@ own on Anthropic's managed agents, each under the spend cap that run/daily.json 
 
   1. the reader turns the part's items into findings; checks.py refuses what does not hold;
   2. the judge writes one record for each accepted finding, against a snapshot of the owner's rule files
-     (snapshot.py); checks.py refuses what does not hold;
+     (snapshot.py); checks.py refuses what does not hold, and the judge is told once, in the same session and
+     under the same cap, what was refused and why, so that it can hand in a corrected record;
   3. the second reader tries to prove each accepted record wrong; checks.py refuses what does not hold;
   4. carry.py says which changes of the day would be made in the shared rule files, and what goes to a thread.
      It writes nothing here: run/daily.json keeps `carry_write` false while the first runs are watched.
@@ -54,6 +55,10 @@ KICKOFF = {
     "second": "Today's material is in the repository at {mount}: `records/records.json`, `day/` and `places/`. "
               "Do your work as your instructions say.",
 }
+
+
+RECORD_FILE = re.compile(r"record-F\d{2,3}\.json")
+AGAIN = "again-"     # what the name of a corrected record's file begins with
 
 
 def stop(sentence):
@@ -313,11 +318,73 @@ def accepted_only(listed, check, key):
     return [x for x in listed if isinstance(x, dict) and x.get(key) in accepted]
 
 
+# ------------------------------------------------------------------ the judge's records
+
+def judged(outputs, findings_doc, snap, checks):
+    """The judge's record files, by the name each finding's record has, and what checks.py says of them.
+
+    A corrected record (again-record-F01.json) takes the place of a record that was refused or never written, and
+    never of one that held. Returns (files, records, check, filing, the findings a record was missing for at
+    first)"""
+    def read(prefix):
+        names = sorted(os.listdir(outputs)) if os.path.isdir(outputs) else []
+        return {n[len(prefix):]: _load(os.path.join(outputs, n)) for n in names
+                if n.startswith(prefix) and RECORD_FILE.fullmatch(n[len(prefix):])}
+
+    def check(docs):
+        records, filing = checks.join_record_files(docs, findings_doc)
+        return records, checks.check_records(records, findings_doc, snap), filing
+
+    docs, corrected = read(""), read(AGAIN)
+    records, found, filing = check(docs)
+    held = set(found.get("accepted") or [])
+    open_ids = [f["id"] for f in findings_doc["findings"] if f["id"] not in held]
+    better = {n: d for n, d in corrected.items() if isinstance(d, dict) and d.get("finding") in open_ids
+              and n == f"record-{d['finding']}.json"}
+    if better:
+        kept = {}
+        for name, doc in docs.items():
+            whose = doc.get("finding") if isinstance(doc, dict) else None
+            if whose in held:       # it held under another finding's name: it stays, and carry.py never reads it
+                kept[f"misfiled-{name}" if name in better else name] = doc
+            elif name not in better and f"record-{whose}.json" not in better:
+                kept[name] = doc
+        docs = dict(kept, **better)
+        records, found, filing = check(docs)
+    return docs, records, found, filing, open_ids
+
+
+def what_was_refused(findings_doc, snap, checks):
+    """The function that reads the judge's files and returns the message that asks for what does not hold."""
+    def again(outputs):
+        docs, _, found, filing, open_ids = judged(outputs, findings_doc, snap, checks)
+        if not open_ids:
+            return None
+        said = {i: [f"  - record-{i}.json is not valid JSON, so nothing in it could be read (look for a quote mark "
+                    "inside a text without a backslash before it)"] if docs.get(f"record-{i}.json", "") is None else []
+                for i in open_ids}
+        for p in (found.get("problems") or []) + filing:
+            if p.get("id") in said:
+                line = f"  - {p.get('line', 'file')}: {p.get('say', p.get('code'))}"
+                if line not in said[p["id"]]:
+                    said[p["id"]].append(line)
+        parts = [f"- {i}, to write in {_module('model_test').OUTPUTS}/{AGAIN}record-{i}.json:\n"
+                 + ("\n".join(said[i]) or "  - it has no record") for i in open_ids]
+        return ("A program checked your records. It refused the ones below, or found none for the finding, and what "
+                "it refuses is lost. Write each of them once more, whole, with every line your instructions name, "
+                "in a new file under the name given here. Leave the files you wrote before as they are, and write "
+                "nothing for the findings that are not listed.\n\nPut right what the program names, and open the "
+                "file again where a quote or a line number did not hold. Keep your judgement unless what you find "
+                "there changes it: do not pick another outcome only to pass the check.\n\n" + "\n".join(parts))
+    return again
+
+
 # ------------------------------------------------------------------ one run
 
 def run_part(ctx, run_role, result=None):
-    """Run the three roles on the part in ctx["part"]. `run_role(entry, folder, out_dir)` runs one session on
-    the folder's content and returns its facts (files in out_dir/outputs). Fills and returns `result`, and
+    """Run the three roles on the part in ctx["part"]. `run_role(entry, folder, out_dir, again)` runs one session
+    on the folder's content and returns its facts (files in out_dir/outputs); `again`, for the judge only, reads
+    those files and returns the one more message the session is sent, or None. Fills and returns `result`, and
     writes it to out/result.json before and after every session, so that what a run spent is known even when
     it stops. Its items count as read only when the run went through its steps (`ran_to_end`)."""
     checks, carry = _module("checks"), ctx["carry"]
@@ -338,10 +405,10 @@ def run_part(ctx, run_role, result=None):
 
 def _run_roles(ctx, run_role, result, checks, carry, part, out, entries):
 
-    def session(role, folder):
+    def session(role, folder, again=None):
         result["ends"][role] = "starting"        # counted against the month's cap from here on
         _dump(os.path.join(out, "result.json"), result)
-        facts = run_role(entries[role], folder, os.path.join(out, role))
+        facts = run_role(entries[role], folder, os.path.join(out, role), again)
         result["ends"][role] = facts.get("end")
         if facts.get("cost_cents") is not None:
             result["costs"][role] = facts["cost_cents"]
@@ -369,14 +436,14 @@ def _run_roles(ctx, run_role, result, checks, carry, part, out, entries):
         result["problems"].append("no finding of the reader held")
         return result
     judge_findings = {"day": findings_doc.get("day"), "items": findings_doc.get("items", []), "findings": findings}
-    outputs = session("judge", role_folder(part, "judge", {"findings/findings.json": judge_findings}))
-    docs = {n: _load(os.path.join(outputs, n)) for n in sorted(os.listdir(outputs))
-            if re.fullmatch(r"record-F\d{2,3}\.json", n)} if os.path.isdir(outputs) else {}
-    records, filing = checks.join_record_files(docs, judge_findings)
-    check = checks.check_records(records, judge_findings, snap)
+    outputs = session("judge", role_folder(part, "judge", {"findings/findings.json": judge_findings}),
+                      what_was_refused(judge_findings, snap, checks))
+    docs, records, check, filing, open_ids = judged(outputs, judge_findings, snap, checks)
     _dump(os.path.join(out, "judge", "checked.json"), dict(check, filing=filing))
     records = accepted_only(records, check, "finding")
     result["counts"]["records"] = [len(records), len(findings)]
+    if open_ids:
+        result["counts"]["corrected"] = [len({r["finding"] for r in records} & set(open_ids)), len(open_ids)]
     if len(records) < len(findings):
         result["problems"].append(f"{len(findings) - len(records)} findings have no record that held; they are "
                                   "in the run's folder and are not judged again")
@@ -430,6 +497,8 @@ def public_summary(result, started):
     for name in ("findings", "records", "verdicts"):
         if name in c:
             parts.append(f"{name} accepted {c[name][0]} of {c[name][1]}")
+    if "corrected" in c:
+        parts.append(f"records refused at first and then put right {c['corrected'][0]} of {c['corrected'][1]}")
     if result.get("outcomes"):
         parts.append("outcomes " + ", ".join(f"{k} {v}" for k, v in sorted(result["outcomes"].items())))
     known = sum(result["costs"].values())
@@ -464,7 +533,7 @@ def push_branch(data, role, folder):
 def real_runner(client, ids, data, repo_url, token, secrets):
     mt = _module("model_test")
 
-    def run_role(entry, folder, out_dir):
+    def run_role(entry, folder, out_dir, again=None):
         try:
             push_branch(data, entry["role"], folder)
         except (OSError, subprocess.CalledProcessError) as error:
@@ -473,7 +542,7 @@ def real_runner(client, ids, data, repo_url, token, secrets):
         request = mt.session_request(entry, ids, "daily", repo_url, token, branch="day/" + entry["role"],
                                      kickoff=KICKOFF[entry["role"]].format(mount=mt.MOUNT))
         try:
-            facts = mt.run_session(client, entry, request, out_dir, secrets)
+            facts = mt.run_session(client, entry, request, out_dir, secrets, again=again)
         except (Exception, SystemExit) as error:
             started = os.path.exists(os.path.join(out_dir, "session-id.txt"))
             facts = {"end": "lost_contact" if started else f"could not run ({type(error).__name__})",
