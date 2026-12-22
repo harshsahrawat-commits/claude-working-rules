@@ -24,6 +24,7 @@ the owner stored it).
 """
 import argparse
 import concurrent.futures
+import datetime
 import importlib.util
 import json
 import os
@@ -154,6 +155,8 @@ def session_request(entry, ids, test, repo_url, token, branch=None, kickoff=None
     role = entry["role"]
     model = {"id": entry["model"], "effort": entry["effort"]} if entry.get("effort") else entry["model"]
     agent = {"type": "agent_with_overrides", "id": ids["reader" if role == "probe" else role], "model": model}
+    if entry.get("system"):      # a trial reads an agent's file as it stands on its branch (trial.py)
+        agent["system"] = entry["system"]
     if role == "probe":
         agent["system"] = PROBE_SYSTEM
         agent["tools"] = [{"type": "agent_toolset_20260401",
@@ -164,7 +167,8 @@ def session_request(entry, ids, test, repo_url, token, branch=None, kickoff=None
         "environment_id": ids["environment"],
         "budget": {"type": "limit", "max_list_cost": {"amount": str(entry["cap_cents"]), "currency": "USD"}},
         "resources": [{"type": "github_repository", "url": repo_url, "authorization_token": token,
-                       "checkout": {"type": "branch", "name": branch or "test/" + role}, "mount_path": MOUNT}],
+                       "checkout": {"type": "branch", "name": branch or "test/" + role}, "mount_path": MOUNT}]
+                     + list(entry.get("memory") or []),          # the watch's memory stores, read only (remember.py)
         "initial_events": [{"type": "user.message", "content": [{"type": "text", "text": kickoff or KICKOFF[role]}]}],
         "metadata": {"part": "ai-watch", "test": test, "session": entry["name"]},
         "title": f"{test} {entry['name']}",
@@ -319,6 +323,9 @@ def run_session(client, entry, request, out_dir, secrets=(), sleep=time.sleep, n
     # A session whose files did not all come over is not asked: what is missing here may be there.
     if again and end == "end_turn" and not not_fetched and not trouble \
             and deadline - now() >= AGAIN_MINUTES * 60:
+        # What the session did so far lies beside its files, for the check that wants to know what it opened.
+        attempt("events", lambda: _write(os.path.join(out_dir, "events.jsonl"), "".join(
+            json.dumps(e, ensure_ascii=False) + "\n" for e in _events(client, session_id)), secrets), None)
         words = attempt("again", lambda: again(os.path.join(out_dir, "outputs")), None)
         ends = attempt("events", lambda: {e.get("id") for e in _events(client, session_id)
                                           if e.get("type") == "session.status_idle"}, None) if words else None
@@ -334,7 +341,8 @@ def run_session(client, entry, request, out_dir, secrets=(), sleep=time.sleep, n
         if asked_again:
             end = wait(ends)
             fetch()
-    events = attempt("events", lambda: _events(client, session_id), [])
+    events = attempt("events", lambda: _events(client, session_id), None)
+    listed_events, events = events is not None, events or []
     session = attempt("session", lambda: as_dict(client.beta.sessions.retrieve(session_id)), {})
     usage = session.get("usage") or {}
     cost = (usage.get("list_cost") or {}).get("amount")
@@ -344,8 +352,11 @@ def run_session(client, entry, request, out_dir, secrets=(), sleep=time.sleep, n
     stopped = session.get("status") in ("idle", "terminated")
     active = (session.get("stats") or {}).get("active_seconds")
     requests, by_tokens = cents_from_tokens(events, entry["model"], active)
-    _write(os.path.join(out_dir, "events.jsonl"),
-           "".join(json.dumps(e, ensure_ascii=False) + "\n" for e in events), secrets)
+    # An earlier list is kept when this one could not be fetched, unless the session went on after it: a list that
+    # lacks the last part would say that a page opened there never was.
+    if listed_events or asked_again or not os.path.exists(os.path.join(out_dir, "events.jsonl")):
+        _write(os.path.join(out_dir, "events.jsonl"),
+               "".join(json.dumps(e, ensure_ascii=False) + "\n" for e in events), secrets)
     _write(os.path.join(out_dir, "session-raw.json"), json.dumps(session, indent=1, ensure_ascii=False), secrets)
     result = {
         "name": entry["name"], "role": entry["role"], "model": entry["model"], "effort": entry.get("effort"),
@@ -394,6 +405,9 @@ def _inside(path, roots):
 KEPT_RESULT = re.compile(r"/tmp/repl-output-sevt_[A-Za-z0-9]+\.txt")
 
 
+MEMORY = "/mnt/memory"      # where Anthropic mounts a session's memory stores; remember.py attaches them read only
+
+
 def audit(events, role):
     """How often each tool was called, and every call that left the two folders a role may use.
 
@@ -410,7 +424,7 @@ def audit(events, role):
             continue
         if role == "probe" or not isinstance(inputs, dict):
             continue
-        roots = (OUTPUTS,) if name == "write" else (MOUNT, OUTPUTS)
+        roots = (OUTPUTS,) if name == "write" else (MOUNT, OUTPUTS, MEMORY)
         paths = [inputs[k] for k in ("file_path", "path") if isinstance(inputs.get(k), str)]
         if name == "read" and len(paths) == 1 and KEPT_RESULT.fullmatch(paths[0]):
             kept += 1
@@ -669,6 +683,19 @@ def _whole(number):
     return isinstance(number, int) and not isinstance(number, bool) and number >= 0
 
 
+def spent_in(folder):
+    """The cents one run of a test cost, from its folder; its whole caps when it left no summary."""
+    summary, total = _load(os.path.join(folder, "summary.json")), 0
+    if isinstance(summary, list):
+        for r in summary:
+            if isinstance(r, dict) and r.get("started") is not False:
+                cost, cap = r.get("cost_cents"), r.get("cap_cents")
+                total += cost if _whole(cost) else cap if _whole(cap) else 0
+        return total
+    reserved_caps = (_load(os.path.join(folder, "started.json")) or {}).get("caps")
+    return reserved_caps if _whole(reserved_caps) else 0
+
+
 def spent_before(runs_dir, skip=None):
     """The cents every earlier run of this test cost, from what each run saved in the private repository.
 
@@ -683,20 +710,23 @@ def spent_before(runs_dir, skip=None):
         full = os.path.join(runs_dir, folder)
         if skip and os.path.abspath(full) == os.path.abspath(skip):
             continue
-        summary = _load(os.path.join(full, "summary.json"))
-        if isinstance(summary, list):
-            for r in summary:
-                if isinstance(r, dict) and r.get("started") is not False:
-                    cost, cap = r.get("cost_cents"), r.get("cap_cents")
-                    total += cost if _whole(cost) else cap if _whole(cap) else 0
-        else:
-            reserved_caps = (_load(os.path.join(full, "started.json")) or {}).get("caps")
-            total += reserved_caps if _whole(reserved_caps) else 0
+        total += spent_in(full)
     return total
 
 
-def reserve(plan, entries, out):
-    """Set a round's caps aside under the test's ceiling, or refuse the round. Returns a line for the log."""
+def month_left(data, month):
+    """Cents the month's limit still leaves, the mornings' runs and every paid test counted (the owner, 22 December
+    2026: 75 US dollars a month for everything)."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    spec = importlib.util.spec_from_file_location("daily_for_the_month", os.path.join(here, "daily.py"))
+    daily = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(daily)
+    return (_load(os.path.join(here, "run", "daily.json")) or {})["month_cap_cents"] - daily.month_spent(data, month)
+
+
+def reserve(plan, entries, out, left=None):
+    """Set a round's caps aside under the test's ceiling and what is `left` of the month, or refuse the round.
+    Returns a line for the log."""
     caps = sum(e["cap_cents"] for e in entries)
     if os.path.exists(os.path.join(out, "started.json")):
         stop("this run's folder holds a reservation already; a second run takes a folder of its own")
@@ -705,6 +735,8 @@ def reserve(plan, entries, out):
     if before + caps > ceiling:
         stop(f"{before} cents are spent or reserved and these sessions' caps are {caps} cents: "
              f"together above the test's ceiling of {ceiling}")
+    if left is not None and caps > left:
+        stop(f"the month's limit leaves {left} cents and these sessions' caps are {caps} cents")
     _write(os.path.join(out, "started.json"), json.dumps(
         {"sessions": [{"name": e["name"], "cap_cents": e["cap_cents"]} for e in entries], "caps": caps}, indent=1), ())
     return (f"reserved: {len(entries)} sessions, caps of {caps} cents; {before} cents spent or reserved before; "
@@ -754,7 +786,10 @@ def main(argv=None):
     if not entries:
         stop("no session of the round carries a name that starts so")
     if args.reserve:
-        print("model test: " + reserve(plan, entries, args.out), flush=True)
+        now = datetime.datetime.now(datetime.timezone.utc)
+        # A round is saved in the private repository's runs/<test>/<round>/, so its root is three folders up.
+        data = args.data or os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(args.out))))
+        print("model test: " + reserve(plan, entries, args.out, month_left(data, now.strftime("%Y-%m"))), flush=True)
         return 0
     reserved(entries, args.out)
     total_caps = sum(e["cap_cents"] for e in entries)

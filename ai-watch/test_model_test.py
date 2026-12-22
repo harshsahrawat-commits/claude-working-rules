@@ -12,6 +12,7 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -342,6 +343,28 @@ class Run(unittest.TestCase):
         r = self.ask_again(client, lambda folder: None)
         self.assertEqual((client.sent, r["asked_again"], r["end"]), ([], False, "end_turn"))
 
+    def test_a_list_of_events_that_lacks_the_correction_is_not_kept_as_the_whole_list(self):
+        first, second = dict(idle("end_turn"), id="one"), dict(idle("end_turn"), id="two")
+        real = mt._events
+        for words, whole in (("Once more.", False), (None, True)):
+            def go(last):
+                """The run with every list from number `last` on failing; returns how many lists were asked for."""
+                calls = []
+
+                def events(*args):
+                    calls.append(1)
+                    if len(calls) >= last:
+                        raise RuntimeError("the list could not be fetched")
+                    return real(*args)
+                polls = [("idle", [first]), ("idle", [first, second])] if words else [("idle", [first])]
+                with mock.patch.object(mt, "_events", events):
+                    result = self.ask_again(StandIn(polls), lambda folder: words)
+                self.assertEqual(result["asked_again"], bool(words))
+                return len(calls)
+            go(go(10 ** 6))
+            with open(os.path.join(self.out, "events.jsonl"), encoding="utf-8") as f:
+                self.assertEqual(bool(f.read()), whole, words)
+
     def test_a_session_stopped_by_its_cap_is_not_asked_again(self):
         client = StandIn([("idle", [idle("budget_reached")])])
         self.ask_again(client, lambda folder: self.fail("it was asked"))
@@ -588,6 +611,13 @@ class Round(unittest.TestCase):
         said = mt.reserve(plan(ceiling_cents=101), entries, out)
         self.assertEqual(said, "reserved: 2 sessions, caps of 100 cents; 1 cents spent or reserved before; the ceiling is 101")
         self.assertEqual(mt.spent_before(self.runs), 101)
+
+    def test_a_round_is_refused_when_the_month_has_too_little_left(self):
+        entries, out = mt.read_plan(plan()), os.path.join(self.runs, "now")
+        with self.assertRaises(SystemExit):
+            mt.reserve(plan(), entries, out, left=99)
+        self.assertFalse(os.path.exists(os.path.join(out, "started.json")))
+        mt.reserve(plan(), entries, out, left=100)
 
     def test_a_round_runs_only_with_the_caps_that_were_reserved_for_it(self):
         entries = mt.read_plan(plan())

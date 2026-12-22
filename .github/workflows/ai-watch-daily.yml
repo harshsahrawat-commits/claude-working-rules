@@ -5,7 +5,7 @@
 # A run left to work alone (the owner's rule): it is finished when the run's folder is on the private
 # repository's main branch; it checks itself with the watch's tests before any session; it touches nothing but
 # that repository's `days/<day>/watch/`, `links/` and the agents' branches `day/<role>`; it changes no rule file
-# (carry_write is false while the owner watches the first runs); it stops after 150 minutes; and its last line
+# (carry_write is false while the owner watches the first runs); it stops after 300 minutes; and its last line
 # is its problem report. Its first two runs were read on 22 December 2026, so it runs each morning: as soon as the
 # collector finishes (GitHub started the collector's 01:17 UTC timer more than six hours late on 22 December, so a
 # fixed time could come before it), and again at 04:43 UTC for a day too long for one part. A run that finds
@@ -31,7 +31,7 @@ jobs:
   read:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 150
+    timeout-minutes: 300
     defaults:
       run:
         shell: bash
@@ -42,7 +42,7 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       - name: Test the programs with made-up material
-        run: python3 -m unittest ai-watch/test_checks.py ai-watch/test_daily.py ai-watch/test_snapshot.py ai-watch/test_carry.py ai-watch/test_model_test.py ai-watch/test_save.py ai-watch/test_add_link.py
+        run: python3 -m unittest ai-watch/test_checks.py ai-watch/test_daily.py ai-watch/test_second_reading.py ai-watch/test_remember.py ai-watch/test_snapshot.py ai-watch/test_carry.py ai-watch/test_model_test.py ai-watch/test_save.py ai-watch/test_add_link.py
       - name: Fetch the private repository
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:

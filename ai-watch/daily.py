@@ -9,7 +9,10 @@ own on Anthropic's managed agents, each under the spend cap that run/daily.json 
   2. the judge writes one record for each accepted finding, against a snapshot of the owner's rule files
      (snapshot.py); checks.py refuses what does not hold, and the judge is told once, in the same session and
      under the same cap, what was refused and why, so that it can hand in a corrected record;
-  3. the second reader tries to prove each accepted record wrong; checks.py refuses what does not hold;
+  3. the second reader tries to prove each accepted record wrong, a small batch of records to a session
+     (second_reading.py); checks.py refuses what does not hold, and each session is told once as the judge is. A
+     record the two disagree on is kept as "look again later" with both reasons. A record that would change a
+     shared rule file is read once more by the stronger model the plan names under `look`;
   4. carry.py says which changes of the day would be made in the shared rule files, and what goes to a thread.
      It writes nothing here: run/daily.json keeps `carry_write` false while the first runs are watched.
 
@@ -91,6 +94,10 @@ def _dump(path, data):
 
 # ------------------------------------------------------------------ the plan
 
+def _whole(v, low, high):
+    return isinstance(v, int) and not isinstance(v, bool) and low <= v <= high
+
+
 def read_plan(plan):
     """The roles' sessions and the run's limits, or a refusal that says which line is wrong."""
     mt = _module("model_test")
@@ -112,10 +119,23 @@ def read_plan(plan):
             if isinstance(v, bool) or not isinstance(v, int) or not low <= v <= high:
                 stop(f"{role}: {name} is a whole number from {low} to {high}")
         entries.append(e)
+    size = entries[2].setdefault("batch", 20)
+    if isinstance(size, bool) or not isinstance(size, int) or not 1 <= size <= 40:
+        stop("second: batch, the records one session reads, is a whole number from 1 to 40")
+    look = dict(entries[2], name="look", **plan["look"]) if isinstance(plan.get("look"), dict) \
+        else stop("the plan names under look the model that reads a change of a shared rule file once more")
+    if look["model"] not in mt.MODELS or look["effort"] not in mt.EFFORTS or not _whole(look["cap_cents"], 1, 2000) \
+            or not _whole(look["minutes"], 1, 120):
+        stop("look: its model, its effort (never above high) or its cap is not one the plan may name")
+    entries.append(look)
     for name, low, high in (("max_characters", 1000, 2_000_000), ("month_cap_cents", 1, 100_000)):
         v = plan.get(name)
         if isinstance(v, bool) or not isinstance(v, int) or not low <= v <= high:
             stop(f"{name} is a whole number from {low} to {high}")
+    queue = plan.get("queue", {"max_characters": 0, "keep_per_day_cents": 0})
+    if not isinstance(queue, dict) or not _whole(queue.get("max_characters"), 0, 2_000_000) \
+            or not _whole(queue.get("keep_per_day_cents"), 0, 7500):
+        stop("queue: max_characters and keep_per_day_cents are whole numbers")
     if not isinstance(plan.get("start_day"), str) or not DAY_NAME.fullmatch(plan["start_day"]):
         stop("start_day is a date written 2026-12-22")
     if plan.get("carry_write") is not False:
@@ -212,23 +232,46 @@ def newly_given_up(data):
     return new
 
 
-def next_part(data, start_day, max_characters):
+def worth_of(url, table):
+    """1, 2 or 3: how likely a page is to touch how the owner builds (run/worth.json). Without a table, 2."""
+    for pattern, number in (table or {}).get("pages", []):
+        if re.search(pattern, url or ""):
+            return number
+    return 2
+
+
+def queued(item, table):
+    """An item that waits until nothing newer does: set aside by hand, or a page of the third kind."""
+    return bool(item.get("queued")) or worth_of(item.get("url"), table) >= 3
+
+
+def next_part(data, start_day, max_characters, table=None, queue_characters=None):
     """What the next run reads: the oldest day from start_day with items no reader has read, plus the owner's
-    links. Returns (day, [items of that day], [links]); the day is None when only links wait."""
+    links. Returns (day, [items of that day], [links]); the day is None when only links wait.
+
+    The pages most likely to matter come first. The queue (`queued`) is touched only when no other item and no
+    link waits, the newest day's first, and at most queue_characters of it."""
     days_root = os.path.join(data, "days")
     finished = finished_keys(data)
     links = waiting_links(data, finished)
-    day_found, items = None, []
+    day_found, items, later = None, [], None
     if os.path.isdir(days_root):
         for day in sorted(n for n in os.listdir(days_root) if DAY_NAME.fullmatch(n) and n >= start_day):
             index = _load(os.path.join(days_root, day, "day", "index.json"))
             if not isinstance(index, dict) or not isinstance(index.get("items"), list):
                 continue
             left = [i for i in index["items"] if isinstance(i, dict) and ("item", day, i.get("item")) not in finished]
-            if left:
-                day_found, items = day, left
+            now = [i for i in left if not queued(i, table)]
+            if now:
+                day_found, items = day, now
                 break
+            if left:
+                later = (day, left)                  # the newest such day stays
     room = max_characters
+    if not items and not links and later:
+        day_found, items = later
+        room = max_characters if queue_characters is None else queue_characters
+    items = sorted(items, key=lambda i: worth_of(i.get("url"), table))       # equal ones keep the day's order
     chosen_links = []
     for name, link in links:               # the owner's own links come first
         size = os.path.getsize(os.path.join(data, "links", name, "page.md"))
@@ -243,6 +286,7 @@ def next_part(data, start_day, max_characters):
             break
         chosen.append(item)
         room -= size
+    chosen.sort(key=lambda i: str(i.get("item")))    # the reader's findings follow the items' order
     return (day_found if chosen else None), chosen, chosen_links
 
 
@@ -269,6 +313,25 @@ def month_spent(data, month):
                     continue
                 cost = costs.get(role)
                 total += cost if isinstance(cost, int) and not isinstance(cost, bool) else cap
+    return total + tests_spent(data, month)
+
+
+def keep_for_the_month(stamp, per_day):
+    """Cents the queue leaves alone: enough for each day of the month still to come."""
+    today = datetime.date(int(stamp[:4]), int(stamp[5:7]), int(stamp[8:10]))
+    after = (today.replace(day=28) + datetime.timedelta(days=4)).replace(day=1)
+    return ((after - today).days - 1) * per_day
+
+
+def tests_spent(data, month):
+    """Cents this month's paid tests cost: every run folder under runs/<test>/, counted as the test itself does.
+    The owner's monthly limit is for everything together, tests included (22 December 2026)."""
+    root, mt, total = os.path.join(data, "runs"), _module("model_test"), 0
+    for test in sorted(os.listdir(root)) if os.path.isdir(root) else []:
+        home = os.path.join(root, test)
+        for name in sorted(os.listdir(home)) if os.path.isdir(home) else []:
+            if name.startswith(month):
+                total += mt.spent_in(os.path.join(home, name))
     return total
 
 
@@ -388,10 +451,10 @@ def run_part(ctx, run_role, result=None):
     writes it to out/result.json before and after every session, so that what a run spent is known even when
     it stops. Its items count as read only when the run went through its steps (`ran_to_end`)."""
     checks, carry = _module("checks"), ctx["carry"]
-    part, out, entries = ctx["part"], ctx["out"], {e["role"]: e for e in ctx["entries"]}
+    part, out, entries = ctx["part"], ctx["out"], {e["name"]: e for e in ctx["entries"]}
     if result is None:
         result = {}
-    result.update({"costs": {}, "ends": {}, "counts": {}, "problems": [], "reader_read": False, "ran_to_end": False,
+    result.update({"costs": {}, "ends": {}, "counts": {}, "problems": list(result.get("problems") or []), "reader_read": False, "ran_to_end": False,
                    "covered": []})
     try:
         _run_roles(ctx, run_role, result, checks, carry, part, out, entries)
@@ -450,21 +513,36 @@ def _run_roles(ctx, run_role, result, checks, carry, part, out, entries):
     if not records:
         result["problems"].append("no record of the judge held")
         return result
-    outputs = session("second", role_folder(part, "second", {"records/records.json": {"records": records}}))
-    verdicts_doc = _load(os.path.join(outputs, "verdicts.json"))
-    if not isinstance(verdicts_doc, dict):
-        result["problems"].append("the second reader wrote no verdicts file that can be read")
-        verdicts_doc = {"verdicts": []}
-    check = checks.check_verdicts(verdicts_doc, records, snap)
-    _dump(os.path.join(out, "second", "checked.json"), check)
-    verdicts = accepted_only(verdicts_doc.get("verdicts") or [], check, "finding")
+    sr = _module("second_reading")
+
+    def read_again(name, wanted, size):
+        result["ends"][name] = "starting"        # its whole cap counts until the last of its sessions has ended
+        _dump(os.path.join(out, "result.json"), result)
+        good, facts, problems = sr.read_again(part, out, wanted, findings, entries[name], run_role, snap, checks, size,
+                                              _module("model_test").OUTPUTS, name)
+        result["ends"][name], result["costs"][name] = facts["end"], facts["cost_cents"]
+        result["counts"][name + "_sessions"] = [facts["sessions"], facts["asked_again"]]
+        result["problems"] += problems
+        _dump(os.path.join(out, "result.json"), result)
+        return good
+
+    verdicts = read_again("second", records, entries["second"]["batch"])
     result["counts"]["verdicts"] = [len(verdicts), len(records)]
     if len(verdicts) < len(records):
         result["problems"].append(f"{len(records) - len(verdicts)} records have no verdict that held, so carry.py "
                                   "holds them")
+    looked_at = sr.for_the_look(records, verdicts)
+    if looked_at:
+        look = read_again("look", looked_at, entries["second"]["batch"])
+        result["counts"]["look"] = [sum(v["verdict"] == "stands" for v in look), len(looked_at)]
+        verdicts = sr.after_the_look(verdicts, looked_at, look)
+    lines = owner_lines(records, verdicts, ctx.get("today"))
     result["outcomes"] = {}
-    for r in records:
-        result["outcomes"][r["outcome"]] = result["outcomes"].get(r["outcome"], 0) + 1
+    for line in lines:
+        result["outcomes"][line["outcome"]] = result["outcomes"].get(line["outcome"], 0) + 1
+    disagreed = sum(line["second_reader"] == "wrong" for line in lines)
+    if disagreed:
+        result["counts"]["disagreed"] = disagreed
     # carry.py decides by its fixed rules; with carry_write false it changes nothing.
     # Each accepted record keeps the name of the file the judge wrote it in, so that carry.py sees a record
     # filed under another finding's name and holds it with that reason.
@@ -479,15 +557,34 @@ def _run_roles(ctx, run_role, result, checks, carry, part, out, entries):
     result["counts"]["carry"] = report
     if report.get("error"):
         result["problems"].append(report["error"])
-    _dump(os.path.join(out, "for-the-owner.json"), owner_lines(records, verdicts))
+    _dump(os.path.join(out, "for-the-owner.json"), lines)
     return result
 
 
-def owner_lines(records, verdicts):
-    """The lines for the owner's morning message: each record's own sentence, with the second reader's word."""
-    said = {v["finding"]: v["verdict"] for v in verdicts}
-    return [{"finding": r["finding"], "outcome": r["outcome"], "second_reader": said.get(r["finding"], "no verdict"),
-             "line": r.get("line_for_owner", "")} for r in records]
+LOOK_AGAIN_DAYS = 7
+
+
+def owner_lines(records, verdicts, today=None):
+    """The lines for the owner's morning message: each record's own sentence, with the second reader's word.
+
+    When the two disagree neither is taken as right: the line says "look again later", with both reasons, the
+    outcome each wanted and the day to look again. A date to act by is kept, disputed or not: it would pass."""
+    said = {v["finding"]: v for v in verdicts}
+    day = datetime.date.fromisoformat(today) if today else datetime.datetime.now(datetime.timezone.utc).date()
+    lines = []
+    for r in records:
+        v = said.get(r["finding"], {})
+        line = {"finding": r["finding"], "outcome": r["outcome"], "second_reader": v.get("verdict", "no verdict"),
+                "line": r.get("line_for_owner", "")}
+        dated = r["outcome"] == "do_by_a_date"
+        if dated:
+            line["by_date"] = r.get("by_date", "")
+        if v.get("verdict") == "wrong":
+            line.update(outcome=r["outcome"] if dated else "look_again_later", judge_outcome=r["outcome"], judge_reason=r.get("reason", ""),
+                        second_outcome=v.get("should_be", ""), second_reason=v.get("what_is_wrong", ""),
+                        look_again_on=(day + datetime.timedelta(days=LOOK_AGAIN_DAYS)).isoformat())
+        lines.append(line)
+    return lines
 
 
 def public_summary(result, started):
@@ -499,6 +596,12 @@ def public_summary(result, started):
             parts.append(f"{name} accepted {c[name][0]} of {c[name][1]}")
     if "corrected" in c:
         parts.append(f"records refused at first and then put right {c['corrected'][0]} of {c['corrected'][1]}")
+    if "second_sessions" in c:
+        parts.append(f"second readings {c['second_sessions'][0]}, sent back once {c['second_sessions'][1]}")
+    if "look" in c:
+        parts.append(f"changes of a shared rule let stand by the last look {c['look'][0]} of {c['look'][1]}")
+    if "disagreed" in c:
+        parts.append(f"records the two readers disagree on {c['disagreed']}")
     if result.get("outcomes"):
         parts.append("outcomes " + ", ".join(f"{k} {v}" for k, v in sorted(result["outcomes"].items())))
     known = sum(result["costs"].values())
@@ -517,7 +620,7 @@ def problem_report(result):
 
 # ------------------------------------------------------------------ the real sessions
 
-def push_branch(data, role, folder):
+def push_branch(data, role, folder, prefix="day/"):
     """Make the private repository's branch day/<role> hold exactly the folder's content."""
     env = dict(os.environ, GIT_INDEX_FILE=os.path.join(os.path.dirname(folder), f"index-{role}"))
     git = ["git", "-C", data]
@@ -526,20 +629,20 @@ def push_branch(data, role, folder):
     me = ["-c", "user.name=github-actions[bot]", "-c", "user.email=41898282+github-actions[bot]@users.noreply.github.com"]
     commit = subprocess.run(git + me + ["commit-tree", tree, "-m", f"AI watch: the {role}'s material"],
                             check=True, capture_output=True, text=True).stdout.strip()
-    subprocess.run(git + ["push", "--quiet", "--force", "origin", f"{commit}:refs/heads/day/{role}"],
+    subprocess.run(git + ["push", "--quiet", "--force", "origin", f"{commit}:refs/heads/{prefix}{role}"],
                    check=True, capture_output=True)
 
 
-def real_runner(client, ids, data, repo_url, token, secrets):
+def real_runner(client, ids, data, repo_url, token, secrets, prefix="day/", test="daily"):
     mt = _module("model_test")
 
     def run_role(entry, folder, out_dir, again=None):
         try:
-            push_branch(data, entry["role"], folder)
+            push_branch(data, entry["role"], folder, prefix)
         except (OSError, subprocess.CalledProcessError) as error:
             return {"end": f"could not run (its branch could not be pushed, {type(error).__name__})",
                     "cost_cents": None, "files": []}
-        request = mt.session_request(entry, ids, "daily", repo_url, token, branch="day/" + entry["role"],
+        request = mt.session_request(entry, ids, test, repo_url, token, branch=prefix + entry["role"],
                                      kickoff=KICKOFF[entry["role"]].format(mount=mt.MOUNT))
         try:
             facts = mt.run_session(client, entry, request, out_dir, secrets, again=again)
@@ -547,7 +650,7 @@ def real_runner(client, ids, data, repo_url, token, secrets):
             started = os.path.exists(os.path.join(out_dir, "session-id.txt"))
             facts = {"end": "lost_contact" if started else f"could not run ({type(error).__name__})",
                      "cost_cents": None, "files": []}
-        print(mt.public_line(dict(facts, name=entry["role"], cap_cents=entry["cap_cents"])), flush=True)
+        print(mt.public_line(dict(facts, name=entry["name"], cap_cents=entry["cap_cents"])), flush=True)
         return facts
     return run_role
 
@@ -567,6 +670,13 @@ def real_carry(master):
     return carry
 
 
+def report_given_up(gone):
+    """The problem report of a run that starts no session. Returns its exit code."""
+    print(f"Problem report: {len(gone)} items and links were given up after {TRIES} runs left them unread "
+          f"(listed in {GIVEN_UP})." if gone else "Problem report: none")
+    return 3 if gone else 0
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser()
     for name in ("--plan", "--data", "--master"):
@@ -579,21 +689,29 @@ def main(argv=None):
     args = ap.parse_args(argv)
     plan = _load(args.plan)
     entries = read_plan(plan)
-    caps = {e["role"]: e["cap_cents"] for e in entries}
+    caps = {e["name"]: e["cap_cents"] for e in entries}
 
     if args.reserve_only:
         gone = newly_given_up(args.data)
         if gone:
             print(f"daily: {len(gone)} items and links were left unread by {TRIES} runs and are not sent again "
                   f"(listed in {GIVEN_UP})")
-        day, items, links = next_part(args.data, plan["start_day"], plan["max_characters"])
+        table = _load(os.path.join(os.path.dirname(os.path.abspath(args.plan)), "worth.json"))
+        queue = plan.get("queue") or {"max_characters": 0, "keep_per_day_cents": 0}
+        day, items, links = next_part(args.data, plan["start_day"], plan["max_characters"], table,
+                                      queue["max_characters"])
+        from_queue = bool(items) and not links and all(queued(i, table) for i in items)
         if not items and not links:
             print("daily: nothing waits for the reader")
-            print(f"Problem report: {len(gone)} items and links were given up after {TRIES} runs left them unread "
-                  f"(listed in {GIVEN_UP})." if gone else "Problem report: none")
-            return 3 if gone else 0
+            return report_given_up(gone)
         stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H%M%SZ")
         spent = month_spent(args.data, stamp[:7])
+        if from_queue:
+            kept = keep_for_the_month(stamp, queue["keep_per_day_cents"])
+            if not queue["max_characters"] or spent + sum(caps.values()) + kept > plan["month_cap_cents"]:
+                print(f"daily: nothing waits for the reader but the queue, and {kept} cents of what is left are kept "
+                      "for the month's other mornings")
+                return report_given_up(gone)
         if spent + sum(caps.values()) > plan["month_cap_cents"]:
             print(f"daily: this month's runs cost {spent} cents; this run's caps would pass the month's cap")
             print("Problem report: the month's cap is reached, so nothing was read; the queue waits for next month "
@@ -638,8 +756,18 @@ def main(argv=None):
         ids = mt.ids_from_lock(json.load(f))
     import anthropic
     client = anthropic.Anthropic(max_retries=5)
-    ctx = {"part": work, "out": home, "entries": entries, "carry": real_carry(args.master)}
+    ctx = {"part": work, "out": home, "entries": entries, "carry": real_carry(args.master),
+           "today": args.today}
     result = {}
+    try:                            # what the watch remembers, written from the repository before every run
+        memory, counts = _module("remember").prepare(client, args.data)
+        for entry in entries:
+            entry["memory"] = memory.get(entry["role"], [])
+        result["memory"] = counts
+        print("memory: " + ", ".join(f"{name} {n} files, {w} written" for name, (n, w) in counts.items()), flush=True)
+    except Exception as error:      # a morning without its memory is still read, and says so
+        result["problems"] = [f"the memory stores could not be brought up to date ({type(error).__name__}), so the "
+                              "agents worked without them"]
     try:
         run_part(ctx, real_runner(client, ids, args.data, args.repo_url, token, [token, api_key]), result)
     except Exception as error:      # what was read so far is kept; the stop is said in the problem report

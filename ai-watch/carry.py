@@ -115,7 +115,7 @@ def carry(master_root, findings_doc, records, verdicts_doc, snap, checks, line_r
     max_lines = MAX_LINES if max_lines is None else max_lines
     found = checks.check_findings(findings_doc, snap)
     judged = checks.check_records(records, findings_doc, snap)
-    read = checks.check_verdicts(verdicts_doc, records, snap)
+    read = checks.check_verdicts(verdicts_doc, records, snap, one_session=False)   # they come from several
     verdicts = {v["finding"]: v for v in (verdicts_doc.get("verdicts") if isinstance(verdicts_doc, dict) else None) or []
                 if isinstance(v, dict) and isinstance(v.get("finding"), str)}
     files, held, threads, ready = {}, [], [], []

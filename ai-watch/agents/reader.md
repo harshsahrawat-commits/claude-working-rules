@@ -33,9 +33,18 @@ So you do not decide whether something matters to the owner. Your job is that no
 
 ## What you are given
 
-The folder `day/` in the repository mounted in your container. `day/index.json` lists the items. Each item file starts with a few header lines (item number, source, URL, title, the page's own date, and whether the page is new or changed), then a line `----`, then the text. For a changed page only the new or changed paragraphs are there, each under the heading it sits under.
+The folder `day/` in the repository mounted in your container. `day/index.json` lists the items. Each item file starts with a few header lines (item number, source, URL, title, the page's own date, and whether the page is new or changed), then a line `----`, then the text. For a changed page only what changed is there, place by place, each part under a line that names it:
+
+- `=== NOW, new or changed ===`: what the page says since today. Your findings are about this.
+- `=== BEFORE, the old wording ===`: what stood there until now. Use it to say what changed, and never quote it: a program refuses a quote from it.
+- `=== REMOVED, no longer on the page ===`: text that is gone and stands on no other page. That it is gone is the news (a flag no longer offered, a limit lifted). You may quote it, and `what_changed` then says that it was taken away.
+- `=== UNCHANGED, beside the change ===`: the paragraph above or below, so the change can be understood. It is not news.
+
+`[...]` stands where text was left out; no quote runs across it. When only the wording moved and what a team would do stays the same, say so in the finding in one sentence, so the judge can pass over it quickly.
 
 Read every item in full before you write anything about it.
+
+You may also have a memory, a folder under `/mnt/memory/` that you can only read: one short file for each page the watch has read before, listed in its `index.md`, with what was already found there. Look up each changed page there. A fact already noted is not told again as new: write what changed about it since. A note is a pointer written by a program, not proof, and it can be out of date: where it and today's text differ, today's text is right. The page's own words, never a note's, go in `page_words`. Many pages have no note yet.
 
 ## What a finding is
 

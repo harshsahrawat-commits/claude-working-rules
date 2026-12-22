@@ -1,0 +1,29 @@
+{
+ "about": "Which pages the watch reads first, by address: the first pattern that fits gives the number. 1: read first. 2: read with the day. 3: seldom touches how the owner builds, so it waits in the queue (daily.py) and is read only when nothing newer waits and the month has money left. A page no pattern names is a 2. Claude's choice of 22 December 2026, on the owner's word to keep the watch inside 75 US dollars a month; nothing is dropped.",
+ "pages": [
+  [
+   "^https://claude\\.com/changelog/",
+   1
+  ],
+  [
+   "^https://claude\\.dev/",
+   1
+  ],
+  [
+   "^https://code\\.claude\\.com/docs/en/(amazon|google|microsoft|bedrock|vertex|foundry|hipaa|claude-apps-gateway|corporate|llm-gateway|zero-data|legal|compliance)",
+   3
+  ],
+  [
+   "^https://code\\.claude\\.com/docs/en/",
+   1
+  ],
+  [
+   "^https://platform\\.claude\\.com/docs/en/(release-notes/overview|models/overview|models/((opus|sonnet)-5-[56]|haiku-5-5|fable-5-2)|build-with-claude/prompt-engineering|managed-agents/(?!self-hosted)|agents-and-tools/agent-skills)",
+   1
+  ],
+  [
+   "^https://platform\\.claude\\.com/docs/en/(manage-claude|api|cli-sdks-libraries|managed-agents/self-hosted|release-notes/system-prompts|models|legal|resources|build-with-claude/claude-(models-)?(on|in)-)",
+   3
+  ]
+ ]
+}

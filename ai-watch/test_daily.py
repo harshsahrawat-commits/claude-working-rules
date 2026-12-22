@@ -9,6 +9,7 @@ import sys
 import tempfile
 import types
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 spec = importlib.util.spec_from_file_location("daily", os.path.join(HERE, "daily.py"))
@@ -19,7 +20,7 @@ ROLES = {"reader": {"model": "claude-sonnet-5-5", "effort": "medium", "cap_cents
          "judge": {"model": "claude-sonnet-5-5", "effort": "medium", "cap_cents": 300, "minutes": 60},
          "second": {"model": "claude-sonnet-5-5", "effort": "medium", "cap_cents": 100, "minutes": 30}}
 PLAN = {"start_day": "2026-12-22", "max_characters": 1000, "month_cap_cents": 2000, "carry_write": False,
-        "roles": ROLES}
+        "roles": ROLES, "look": {"model": "claude-opus-5-6", "effort": "high", "cap_cents": 50, "minutes": 20}}
 
 
 def put(path, text):
@@ -55,6 +56,84 @@ class Queue(unittest.TestCase):
                                                    "caps": caps or {"reader": 100, "judge": 300, "second": 100}})
         put(os.path.join(folder, "result.json"), {"reader_read": read, "ran_to_end": finished, "costs": costs or {},
                                                   "ends": ends or {}, **({"covered": covered} if covered else {})})
+
+    WORTH = {"pages": [["/p1$", 3], ["/p4$", 1]]}
+
+    def mark(self, day, *numbers):
+        path = os.path.join(self.data, "days", day, "day", "index.json")
+        with open(path, encoding="utf-8") as f:
+            index = json.load(f)
+        for item in index["items"]:
+            if item["item"] in numbers:
+                item["queued"] = True
+        put(path, index)
+
+    def numbers(self, *args):
+        day, items, _ = daily.next_part(self.data, "2026-12-22", 1000, *args)
+        return day, [i["item"] for i in items]
+
+    def test_a_page_set_aside_or_of_the_third_kind_waits_until_nothing_newer_does(self):
+        self.day("2026-12-22", [10, 10, 10, 10])
+        self.mark("2026-12-22", "02")
+        self.day("2026-12-23", [10, 10])                     # its 01 is of the third kind
+        self.assertEqual(self.numbers(self.WORTH), ("2026-12-22", ["03", "04"]))
+        self.run_on("2026-12-22", "2026-12-22T010000Z", ["03", "04"], True)
+        self.assertEqual(self.numbers(self.WORTH), ("2026-12-23", ["02"]))
+        self.run_on("2026-12-23", "2026-12-23T010000Z", ["02"], True)
+        self.assertEqual(self.numbers(self.WORTH), ("2026-12-23", ["01"]))      # the newest day's queue first
+        self.run_on("2026-12-23", "2026-12-23T020000Z", ["01"], True)
+        self.assertEqual(self.numbers(self.WORTH), ("2026-12-22", ["01", "02"]))
+
+    def test_the_queue_gives_a_run_only_its_own_small_part_and_the_owners_links_go_before_it(self):
+        self.day("2026-12-22", [30, 30, 30])
+        self.mark("2026-12-22", "01", "02", "03")
+        self.assertEqual(self.numbers(None, 65), ("2026-12-22", ["01", "02"]))
+        self.link("one", 10)
+        day, items, links = daily.next_part(self.data, "2026-12-22", 1000, None, 65)
+        self.assertEqual((day, items, len(links)), (None, [], 1))
+
+    def test_when_a_day_does_not_fit_the_pages_most_likely_to_matter_come_first(self):
+        self.day("2026-12-22", [600, 600, 600, 600])
+        self.assertEqual(self.numbers(self.WORTH), ("2026-12-22", ["04"]))
+
+    def test_the_queue_keeps_money_for_every_day_of_the_month_still_to_come(self):
+        self.assertEqual(daily.keep_for_the_month("2026-12-22T010000Z", 150), 9 * 150)
+        self.assertEqual(daily.keep_for_the_month("2026-12-31T010000Z", 150), 0)
+        self.assertEqual(daily.keep_for_the_month("2027-02-27T010000Z", 150), 150)
+
+    def test_what_was_given_up_is_told_also_when_only_the_queue_waits(self):
+        self.day("2026-12-22", [10])
+        self.mark("2026-12-22", "01")
+        put(os.path.join(self.data, "plan", "daily.json"), dict(PLAN, queue={"max_characters": 100, "keep_per_day_cents": 7500}))
+        put(os.path.join(self.data, "plan", "worth.json"), self.WORTH)
+        said = io.StringIO()
+        with contextlib.redirect_stdout(said), mock.patch.object(daily, "keep_for_the_month", lambda s, c: c), \
+                mock.patch.object(daily, "newly_given_up", lambda d: [("2026-12-22", "07")]):
+            code = daily.main(["--plan", os.path.join(self.data, "plan", "daily.json"), "--data", self.data,
+                               "--master", ".", "--reserve-only"])
+        self.assertEqual(code, 3)
+        self.assertIn("Problem report: 1 items and links were given up", said.getvalue())
+
+    def test_pages_about_the_models_the_owner_uses_are_read_first(self):
+        with open(os.path.join(HERE, "run", "worth.json"), encoding="utf-8") as f:
+            table = json.load(f)
+        for name, worth in (("opus-5-6", 1), ("sonnet-5-6", 1), ("haiku-5-5", 1), ("fable-5-2", 1), ("sonnet-5", 3)):
+            item = f"https://platform.claude.com/docs/en/models/{name}/overview"
+            self.assertEqual(daily.worth_of(item, table), worth, name)
+
+    def test_the_queue_is_left_alone_when_the_months_money_is_needed_for_its_mornings(self):
+        self.day("2026-12-22", [10])
+        self.mark("2026-12-22", "01")
+        for keep, starts in ((0, True), (7500, False)):
+            put(os.path.join(self.data, "plan", "daily.json"), dict(PLAN, queue={"max_characters": 100, "keep_per_day_cents": keep}))
+            put(os.path.join(self.data, "plan", "worth.json"), self.WORTH)
+            said = io.StringIO()
+            with contextlib.redirect_stdout(said), mock.patch.object(daily, "keep_for_the_month", lambda s, c: c):
+                code = daily.main(["--plan", os.path.join(self.data, "plan", "daily.json"), "--data", self.data,
+                                   "--master", ".", "--reserve-only"])
+            self.assertEqual(code, 0)
+            self.assertEqual("nothing waits" in said.getvalue(), not starts, said.getvalue())
+            shutil.rmtree(os.path.join(self.data, "days", "2026-12-22", "watch"), ignore_errors=True)
 
     def test_a_day_before_the_start_day_is_never_sent(self):
         self.day("2026-12-21", [10])
@@ -181,6 +260,14 @@ class Queue(unittest.TestCase):
                     ends={"reader": "end_turn"})
         self.assertEqual(daily.month_spent(self.data, "2026-12"), 40)
 
+    def test_paid_tests_count_under_the_months_limit(self):
+        self.run_on("2026-12-22", "2026-12-22T020000Z", ["01"], read=True, costs={"reader": 7}, ends={"reader": "end_turn"})
+        put(os.path.join(self.data, "runs", "t", "2026-12-21T020000Z-a", "summary.json"),
+            [{"cost_cents": 30, "cap_cents": 50}, {"cost_cents": None, "cap_cents": 20}])
+        put(os.path.join(self.data, "runs", "t", "2026-12-23T020000Z-b", "started.json"), {"caps": 9})
+        put(os.path.join(self.data, "runs", "t", "2026-11-23T020000Z-c", "started.json"), {"caps": 900})
+        self.assertEqual(daily.month_spent(self.data, "2026-12"), 7 + 30 + 20 + 9)
+
     def test_a_run_without_a_result_counts_every_cap(self):
         self.run_on("2026-12-22", "2026-12-22T020000Z", ["01"], read=True)
         os.remove(os.path.join(self.data, "days", "2026-12-22", "watch", "2026-12-22T020000Z", "result.json"))
@@ -198,7 +285,8 @@ class Queue(unittest.TestCase):
 class Plan(unittest.TestCase):
     def test_the_daily_plan_in_the_repository_is_valid(self):
         with open(os.path.join(HERE, "run", "daily.json"), encoding="utf-8") as f:
-            self.assertEqual([e["role"] for e in daily.read_plan(json.load(f))], ["reader", "judge", "second"])
+            self.assertEqual([e["name"] for e in daily.read_plan(json.load(f))],
+                             ["reader", "judge", "second", "look"])
 
     def test_carrying_changes_stays_off_until_the_owner_has_seen_runs(self):
         with self.assertRaisesRegex(SystemExit, "carry_write"):
@@ -242,7 +330,7 @@ class StubChecks:
         result["problems"] = [{"id": i, "line": "places", "code": "x", "say": "the places entry is wrong"} for i in bad]
         return result
 
-    def check_verdicts(self, doc, records, snap):
+    def check_verdicts(self, doc, records, snap, unopened=()):
         return self._result([v["finding"] for v in doc["verdicts"]])
 
 
@@ -252,7 +340,7 @@ class RunPart(unittest.TestCase):
         self.part, self.out = os.path.join(self.tmp, "part"), os.path.join(self.tmp, "out")
         put(os.path.join(self.part, "day", "index.json"), {"day": "2026-12-22", "items": []})
         put(os.path.join(self.part, "places", "README.md"), "places")
-        self.ran, self.carried, self.told, self.corrects = [], [], [], {}
+        self.ran, self.carried, self.told, self.corrects, self.models = [], [], [], {}, []
         self.writes = {
             "reader": {"findings.json": {"day": "2026-12-22", "items": [],
                                          "findings": [{"id": "F01"}, {"id": "F02"}]}},
@@ -276,9 +364,10 @@ class RunPart(unittest.TestCase):
 
         def run_role(entry, folder, out_dir, again=None):
             self.ran.append((entry["role"], sorted(os.listdir(folder))))
-            for name, doc in self.writes.get(entry["role"], {}).items():
+            self.models.append((entry["name"], entry["model"]))
+            for name, doc in self.writes.get(entry["name"], self.writes.get(entry["role"], {})).items():
                 put(os.path.join(out_dir, "outputs", name), doc)
-            if again is not None:
+            if again is not None and entry["role"] == "judge":
                 self.told.append(again(os.path.join(out_dir, "outputs")))
                 for name, doc in self.corrects.items() if self.told[-1] else ():
                     put(os.path.join(out_dir, "outputs", name), doc)
@@ -288,7 +377,8 @@ class RunPart(unittest.TestCase):
             self.carried.append(args)
             return self.carry_says
 
-        ctx = {"part": self.part, "out": self.out, "entries": daily.read_plan(PLAN), "carry": carry}
+        ctx = {"part": self.part, "out": self.out, "entries": daily.read_plan(PLAN), "carry": carry,
+               "today": "2026-12-22"}
         return daily.run_part(ctx, run_role)
 
     def test_the_three_roles_run_in_order_each_with_only_its_material(self):
@@ -373,6 +463,52 @@ class RunPart(unittest.TestCase):
             lines = json.load(f)
         self.assertEqual(lines[0], {"finding": "F01", "outcome": "fix_now", "second_reader": "stands",
                                     "line": "One line."})
+
+    def lines(self):
+        with open(os.path.join(self.out, "for-the-owner.json"), encoding="utf-8") as f:
+            return json.load(f)
+
+    def test_a_record_the_two_readers_disagree_on_is_looked_at_again_with_both_reasons(self):
+        self.writes["judge"]["record-F02.json"]["reason"] = "No place of ours is touched."
+        self.writes["second"]["verdicts.json"]["verdicts"][1] = {
+            "finding": "F02", "verdict": "wrong", "what_is_wrong": "The Mac's settings are.", "should_be": "fix_now"}
+        result = self.go()
+        self.assertEqual(self.lines()[1], {
+            "finding": "F02", "outcome": "look_again_later", "second_reader": "wrong", "line": "Two.",
+            "judge_outcome": "not_for_us", "judge_reason": "No place of ours is touched.",
+            "second_outcome": "fix_now", "second_reason": "The Mac's settings are.", "look_again_on": "2026-12-29"})
+        self.assertEqual(result["outcomes"], {"fix_now": 1, "look_again_later": 1})
+        self.assertIn("records the two readers disagree on 1",
+                      daily.public_summary(result, {"items": [], "day": None, "links": []}))
+
+    def test_a_disputed_date_stays_a_date(self):
+        record = {"finding": "F01", "outcome": "do_by_a_date", "by_date": "2026-12-26", "line_for_owner": "Do it."}
+        said = {"finding": "F01", "verdict": "wrong", "should_be": "not_for_us", "what_is_wrong": "A detail."}
+        line = daily.owner_lines([record], [said], "2026-12-22")[0]
+        self.assertEqual((line["outcome"], line["by_date"], line["second_reader"]), ("do_by_a_date", "2026-12-26", "wrong"))
+
+    def test_a_change_of_a_shared_rule_is_read_once_more_by_the_stronger_model(self):
+        self.writes["judge"]["record-F01.json"]["changes"] = [{"file": "places/master/working-rules.md",
+                                                               "route": "master"}]
+        self.writes["look-01"] = {"verdicts.json": {"verdicts": [
+            {"finding": "F01", "verdict": "wrong", "what_is_wrong": "The page says otherwise.", "should_be": "told_to_you"}]}}
+        result = self.go()
+        self.assertEqual(self.models[-1], ("look-01", "claude-opus-5-6"))
+        self.assertEqual((self.lines()[0]["outcome"], self.lines()[0]["second_reader"]), ("look_again_later", "wrong"))
+        self.assertEqual(result["counts"]["look"], [0, 1])
+        self.assertEqual(result["costs"]["look"], 10)
+
+    def test_a_change_the_stronger_model_gave_no_word_on_has_no_verdict(self):
+        self.writes["judge"]["record-F01.json"]["changes"] = [{"route": "master"}]
+        self.writes["look-01"] = {}
+        self.go()
+        self.assertEqual(self.lines()[0]["second_reader"], "no verdict")
+
+    def test_a_run_without_a_change_of_a_shared_rule_starts_no_stronger_model(self):
+        self.writes["judge"]["record-F01.json"]["changes"] = [{"route": "thread"}]
+        result = self.go()
+        self.assertEqual([n for n, _ in self.models], ["reader", "judge", "second-01"])
+        self.assertNotIn("look", result["ends"])
 
     def test_a_judge_whose_records_are_refused_is_told_why_and_its_corrected_record_counts(self):
         self.corrects = {"again-record-F02.json": {"finding": "F02", "outcome": "told_to_you", "fixed": True}}
