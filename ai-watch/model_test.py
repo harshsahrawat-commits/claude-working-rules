@@ -154,6 +154,8 @@ def session_request(entry, ids, test, repo_url, token, branch=None, kickoff=None
     role = entry["role"]
     model = {"id": entry["model"], "effort": entry["effort"]} if entry.get("effort") else entry["model"]
     agent = {"type": "agent_with_overrides", "id": ids["reader" if role == "probe" else role], "model": model}
+    if entry.get("system"):      # a trial reads an agent's file as it stands on its branch (trial.py)
+        agent["system"] = entry["system"]
     if role == "probe":
         agent["system"] = PROBE_SYSTEM
         agent["tools"] = [{"type": "agent_toolset_20260401",
@@ -319,6 +321,9 @@ def run_session(client, entry, request, out_dir, secrets=(), sleep=time.sleep, n
     # A session whose files did not all come over is not asked: what is missing here may be there.
     if again and end == "end_turn" and not not_fetched and not trouble \
             and deadline - now() >= AGAIN_MINUTES * 60:
+        # What the session did so far lies beside its files, for the check that wants to know what it opened.
+        attempt("events", lambda: _write(os.path.join(out_dir, "events.jsonl"), "".join(
+            json.dumps(e, ensure_ascii=False) + "\n" for e in _events(client, session_id)), secrets), None)
         words = attempt("again", lambda: again(os.path.join(out_dir, "outputs")), None)
         ends = attempt("events", lambda: {e.get("id") for e in _events(client, session_id)
                                           if e.get("type") == "session.status_idle"}, None) if words else None
@@ -669,6 +674,19 @@ def _whole(number):
     return isinstance(number, int) and not isinstance(number, bool) and number >= 0
 
 
+def spent_in(folder):
+    """The cents one run of a test cost, from its folder; its whole caps when it left no summary."""
+    summary, total = _load(os.path.join(folder, "summary.json")), 0
+    if isinstance(summary, list):
+        for r in summary:
+            if isinstance(r, dict) and r.get("started") is not False:
+                cost, cap = r.get("cost_cents"), r.get("cap_cents")
+                total += cost if _whole(cost) else cap if _whole(cap) else 0
+        return total
+    reserved_caps = (_load(os.path.join(folder, "started.json")) or {}).get("caps")
+    return reserved_caps if _whole(reserved_caps) else 0
+
+
 def spent_before(runs_dir, skip=None):
     """The cents every earlier run of this test cost, from what each run saved in the private repository.
 
@@ -683,15 +701,7 @@ def spent_before(runs_dir, skip=None):
         full = os.path.join(runs_dir, folder)
         if skip and os.path.abspath(full) == os.path.abspath(skip):
             continue
-        summary = _load(os.path.join(full, "summary.json"))
-        if isinstance(summary, list):
-            for r in summary:
-                if isinstance(r, dict) and r.get("started") is not False:
-                    cost, cap = r.get("cost_cents"), r.get("cap_cents")
-                    total += cost if _whole(cost) else cap if _whole(cap) else 0
-        else:
-            reserved_caps = (_load(os.path.join(full, "started.json")) or {}).get("caps")
-            total += reserved_caps if _whole(reserved_caps) else 0
+        total += spent_in(full)
     return total
 
 

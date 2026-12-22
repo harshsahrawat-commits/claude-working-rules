@@ -539,13 +539,22 @@ def check_records(records, findings_doc, snap):
 
 # ------------------------------------------------------------------ the second reader's verdicts
 
-def check_verdicts(doc, records, snap):
+COPIED = re.compile(r"\bF\d{2,3}\b")
+
+
+def check_verdicts(doc, records, snap, unopened=()):
+    """`unopened` holds the findings whose page the session never opened (daily.py reads that from what the session
+    did): no verdict on them counts, whatever it says."""
     rep = _Report()
     if not isinstance(doc, dict) or not isinstance(doc.get("verdicts"), list):
         rep.problem("", "file", "not_the_shape", "the file is not {verdicts}")
         return rep.result()
     outcomes = {r["finding"]: r.get("outcome") for r in (records if isinstance(records, list) else [])
                 if isinstance(r, dict) and isinstance(r.get("finding"), str)}
+    said = {}       # what was checked, without the record's number: the same words for two records checked neither
+    for v in doc["verdicts"]:
+        if isinstance(v, dict) and isinstance(v.get("checked"), str) and isinstance(v.get("finding"), str):
+            said.setdefault(loosen(COPIED.sub("", v["checked"])).lower(), set()).add(v["finding"])
     for n, v in enumerate(doc["verdicts"], 1):
         if not isinstance(v, dict):
             rep.problem("", "verdicts", "not_the_shape", f"verdict number {n} is not a set of named lines")
@@ -566,6 +575,18 @@ def check_verdicts(doc, records, snap):
             _quoted_line(rep, snap, who, "evidence", entry, pages=True)
         if known and v["verdict"] == "wrong" and not v["evidence"]:
             rep.problem(who, "evidence", "wrong_without_evidence", "a record is called wrong with nothing to open")
+        elif known and not v["evidence"]:
+            rep.problem(who, "evidence", "stands_without_evidence",
+                        "a record stands with nothing to open: quote the line you opened that its outcome rests on")
+        elif known and v["verdict"] == "stands" and outcomes[who] in ("fix_now", "try_first") and not any(
+                isinstance(e, dict) and str(e.get("file")).startswith("places/") for e in v["evidence"]):
+            rep.problem(who, "evidence", "change_without_our_line",
+                        "a record that changes something stands on a line of a file under places/, and none is quoted")
+        if isinstance(v["checked"], str) and len(said.get(loosen(COPIED.sub("", v["checked"])).lower(), ())) > 1:
+            rep.problem(who, "checked", "checked_copied",
+                        "another verdict has the same words: say what was opened and searched for this record")
+        if who in unopened:
+            rep.problem(who, "checked", "page_not_opened", "the page this record quotes was never opened")
         if known and named and v["verdict"] == "stands" and v["should_be"] != outcomes[who]:
             rep.problem(who, "should_be", "stands_with_another_outcome",
                         "the record stands, and should_be names another outcome")

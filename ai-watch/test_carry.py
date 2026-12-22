@@ -63,7 +63,8 @@ class Base(unittest.TestCase):
         if record:
             record(records[0])
         doc = t.good_verdicts()
-        doc["verdicts"][1] = dict(doc["verdicts"][0], finding="F02", should_be="not_for_us")   # both stand
+        doc["verdicts"][1] = dict(doc["verdicts"][0], finding="F02", should_be="not_for_us",
+                                  checked="Opened the sheets page.")   # both stand
         if verdicts:
             verdicts(doc)
         return carry.carry(self.master, t.good_findings(), records, doc, self.snap, checks, **how)
@@ -220,7 +221,8 @@ class Held(Base):
                                          page_date="Dec 2, 2026", page_words=["Sheets are now available on every plan."]))
         second = dict(t.good_record(), finding="F03", url="https://example.com/sheets", page_date="Dec 2, 2026",
                       page_words=["Sheets are now available on every plan."])
-        doc = {"verdicts": [dict(t.good_verdicts()["verdicts"][0], finding=f) for f in ("F01", "F03")]}
+        doc = {"verdicts": [dict(t.good_verdicts()["verdicts"][0], finding=f, checked=f"Opened line {f[1:]}.")
+                            for f in ("F01", "F03")]}
         texts, report = carry.carry(self.master, findings, [t.good_record(), second], doc, self.snap, checks)
         self.assertEqual((texts, report["carried"]), ({}, []))
         for finding in ("F01", "F03"):
@@ -280,7 +282,8 @@ class CommandLine(Base):
             with open(os.path.join(folder, name), "w", encoding="utf-8") as f:
                 json.dump(data, f)
         verdicts = t.good_verdicts()
-        verdicts["verdicts"][1] = dict(verdicts["verdicts"][0], finding="F02", should_be="not_for_us")
+        verdicts["verdicts"][1] = dict(verdicts["verdicts"][0], finding="F02", should_be="not_for_us",
+                                       checked="Opened the sheets page.")
         with open(os.path.join(folder, "verdicts.json"), "w", encoding="utf-8") as f:
             json.dump(verdicts, f)
         with open(os.path.join(folder, "findings.json"), "w", encoding="utf-8") as f:

@@ -1,5 +1,5 @@
 {
-  "about": "How the AI watch's daily job (ai-watch/daily.py) reads the queue. Each role runs on Anthropic's managed agents under its own cap in US cents; the three caps together are the most one run can cost. month_cap_cents is the most a calendar month's runs may cost together. max_characters is the most text one run sends to the reader; what does not fit waits for the next run. Days before start_day are never read (the watch was paused until 21 December 2026, and the owner does not want weeks of collected text sent to the paid agents). carry_write stays false while the owner watches the first runs: the run then says what it would change and changes nothing. The models are the model test's picks of 21 December 2026 (Sonnet 5.5 at medium), moved to Sonnet 5.6 when the owner moved every job from the 5.5 models on 22 December 2026.",
+  "about": "How the AI watch's daily job (ai-watch/daily.py) reads the queue. Each role runs on Anthropic's managed agents under its own cap in US cents; all the caps together are the most one run can cost. The second reader reads `batch` records to a session, and its cap is for all of them together. `look` is the stronger model that reads a change of a shared rule file once more before anything of it may be carried; it runs only when there is one. month_cap_cents is the most a calendar month's runs and paid tests may cost together (the owner, 22 December 2026: 75 US dollars a month). max_characters is the most text one run sends to the reader; what does not fit waits for the next run. Days before start_day are never read (the watch was paused until 21 December 2026, and the owner does not want weeks of collected text sent to the paid agents). carry_write stays false while the owner watches the first runs: the run then says what it would change and changes nothing. The models are the model test's picks of 21 December 2026 (Sonnet 5.5 at medium), moved to Sonnet 5.6 when the owner moved every job from the 5.5 models on 22 December 2026.",
   "start_day": "2026-12-22",
   "max_characters": 200000,
   "month_cap_cents": 7500,
@@ -7,6 +7,7 @@
   "roles": {
     "reader": {"model": "claude-sonnet-5-6", "effort": "medium", "cap_cents": 150, "minutes": 30},
     "judge": {"model": "claude-sonnet-5-6", "effort": "medium", "cap_cents": 450, "minutes": 60},
-    "second": {"model": "claude-sonnet-5-6", "effort": "medium", "cap_cents": 150, "minutes": 30}
-  }
+    "second": {"model": "claude-sonnet-5-6", "effort": "medium", "cap_cents": 250, "minutes": 20, "batch": 20}
+  },
+  "look": {"model": "claude-opus-5-6", "effort": "high", "cap_cents": 100, "minutes": 20}
 }

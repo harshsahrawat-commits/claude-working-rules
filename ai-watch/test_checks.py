@@ -110,7 +110,9 @@ def quiet_record():
 def good_verdicts():
     return {"verdicts": [
         {"finding": "F01", "verdict": "stands", "checked": "Opened line 3 and searched for the command.",
-         "what_is_wrong": "none", "evidence": [], "should_be": "fix_now"},
+         "what_is_wrong": "none", "should_be": "fix_now",
+         "evidence": [{"file": WR, "line": 4,
+                       "words": "The second reviewer runs `tool check --strict` on the branch it reads."}]},
         {"finding": "F02", "verdict": "wrong", "checked": "Searched the places for sheet.",
          "what_is_wrong": "The page is about every plan, and the record leaves that out.",
          "evidence": [{"file": "day/items/02-sheets.md", "line": 7, "words": "Sheets are now available on every plan."}],
@@ -721,6 +723,26 @@ class Verdicts(Base):
         self.assertEqual(self.codes(r), ["wrong_without_evidence"])
         r = self.verdicts(lambda d: d["verdicts"][1]["evidence"][0].update(words="Sheets cost more on every plan."))
         self.assertEqual(self.codes(r), ["quote_not_on_page"])
+
+    def test_a_record_stands_only_on_a_line_that_can_be_opened(self):
+        r = self.verdicts(lambda d: d["verdicts"][0].update(evidence=[]))
+        self.assertEqual((self.codes(r), r["accepted"]), (["stands_without_evidence"], ["F02"]))
+
+    def test_a_record_that_changes_a_file_stands_on_a_line_of_our_files(self):
+        page = {"file": "day/items/01-tool.md", "words": "From March 1, 2027, `tool check` needs version 3.2"}
+        r = self.verdicts(lambda d: d["verdicts"][0].update(evidence=[page]))
+        self.assertEqual(self.codes(r), ["change_without_our_line"])
+
+    def test_two_verdicts_with_the_same_words_checked_nothing(self):
+        def change(doc):
+            doc["verdicts"][0]["checked"] = "F01: read the page and searched the places."
+            doc["verdicts"][1]["checked"] = "F02: Read the page and searched the places."
+        r = self.verdicts(change)
+        self.assertEqual((self.codes(r), r["accepted"]), (["checked_copied"], []))
+
+    def test_a_verdict_on_a_page_that_was_never_opened_is_refused(self):
+        r = checks.check_verdicts(good_verdicts(), [good_record(), quiet_record()], self.snap, unopened={"F02"})
+        self.assertEqual((self.codes(r), r["accepted"]), (["page_not_opened"], ["F01"]))
 
     def test_evidence_from_a_rule_file_is_checked_at_its_line(self):
         ev = {"file": WR, "line": 4, "words": "The second reviewer runs `tool check --strict` on the branch it reads."}

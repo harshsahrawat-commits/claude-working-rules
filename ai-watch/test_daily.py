@@ -19,7 +19,7 @@ ROLES = {"reader": {"model": "claude-sonnet-5-5", "effort": "medium", "cap_cents
          "judge": {"model": "claude-sonnet-5-5", "effort": "medium", "cap_cents": 300, "minutes": 60},
          "second": {"model": "claude-sonnet-5-5", "effort": "medium", "cap_cents": 100, "minutes": 30}}
 PLAN = {"start_day": "2026-12-22", "max_characters": 1000, "month_cap_cents": 2000, "carry_write": False,
-        "roles": ROLES}
+        "roles": ROLES, "look": {"model": "claude-opus-5-6", "effort": "high", "cap_cents": 50, "minutes": 20}}
 
 
 def put(path, text):
@@ -181,6 +181,14 @@ class Queue(unittest.TestCase):
                     ends={"reader": "end_turn"})
         self.assertEqual(daily.month_spent(self.data, "2026-12"), 40)
 
+    def test_paid_tests_count_under_the_months_limit(self):
+        self.run_on("2026-12-22", "2026-12-22T020000Z", ["01"], read=True, costs={"reader": 7}, ends={"reader": "end_turn"})
+        put(os.path.join(self.data, "runs", "t", "2026-12-21T020000Z-a", "summary.json"),
+            [{"cost_cents": 30, "cap_cents": 50}, {"cost_cents": None, "cap_cents": 20}])
+        put(os.path.join(self.data, "runs", "t", "2026-12-23T020000Z-b", "started.json"), {"caps": 9})
+        put(os.path.join(self.data, "runs", "t", "2026-11-23T020000Z-c", "started.json"), {"caps": 900})
+        self.assertEqual(daily.month_spent(self.data, "2026-12"), 7 + 30 + 20 + 9)
+
     def test_a_run_without_a_result_counts_every_cap(self):
         self.run_on("2026-12-22", "2026-12-22T020000Z", ["01"], read=True)
         os.remove(os.path.join(self.data, "days", "2026-12-22", "watch", "2026-12-22T020000Z", "result.json"))
@@ -198,7 +206,8 @@ class Queue(unittest.TestCase):
 class Plan(unittest.TestCase):
     def test_the_daily_plan_in_the_repository_is_valid(self):
         with open(os.path.join(HERE, "run", "daily.json"), encoding="utf-8") as f:
-            self.assertEqual([e["role"] for e in daily.read_plan(json.load(f))], ["reader", "judge", "second"])
+            self.assertEqual([e["name"] for e in daily.read_plan(json.load(f))],
+                             ["reader", "judge", "second", "look"])
 
     def test_carrying_changes_stays_off_until_the_owner_has_seen_runs(self):
         with self.assertRaisesRegex(SystemExit, "carry_write"):
@@ -242,7 +251,7 @@ class StubChecks:
         result["problems"] = [{"id": i, "line": "places", "code": "x", "say": "the places entry is wrong"} for i in bad]
         return result
 
-    def check_verdicts(self, doc, records, snap):
+    def check_verdicts(self, doc, records, snap, unopened=()):
         return self._result([v["finding"] for v in doc["verdicts"]])
 
 
@@ -252,7 +261,7 @@ class RunPart(unittest.TestCase):
         self.part, self.out = os.path.join(self.tmp, "part"), os.path.join(self.tmp, "out")
         put(os.path.join(self.part, "day", "index.json"), {"day": "2026-12-22", "items": []})
         put(os.path.join(self.part, "places", "README.md"), "places")
-        self.ran, self.carried, self.told, self.corrects = [], [], [], {}
+        self.ran, self.carried, self.told, self.corrects, self.models = [], [], [], {}, []
         self.writes = {
             "reader": {"findings.json": {"day": "2026-12-22", "items": [],
                                          "findings": [{"id": "F01"}, {"id": "F02"}]}},
@@ -276,9 +285,10 @@ class RunPart(unittest.TestCase):
 
         def run_role(entry, folder, out_dir, again=None):
             self.ran.append((entry["role"], sorted(os.listdir(folder))))
-            for name, doc in self.writes.get(entry["role"], {}).items():
+            self.models.append((entry["name"], entry["model"]))
+            for name, doc in self.writes.get(entry["name"], self.writes.get(entry["role"], {})).items():
                 put(os.path.join(out_dir, "outputs", name), doc)
-            if again is not None:
+            if again is not None and entry["role"] == "judge":
                 self.told.append(again(os.path.join(out_dir, "outputs")))
                 for name, doc in self.corrects.items() if self.told[-1] else ():
                     put(os.path.join(out_dir, "outputs", name), doc)
@@ -288,7 +298,8 @@ class RunPart(unittest.TestCase):
             self.carried.append(args)
             return self.carry_says
 
-        ctx = {"part": self.part, "out": self.out, "entries": daily.read_plan(PLAN), "carry": carry}
+        ctx = {"part": self.part, "out": self.out, "entries": daily.read_plan(PLAN), "carry": carry,
+               "today": "2026-12-22"}
         return daily.run_part(ctx, run_role)
 
     def test_the_three_roles_run_in_order_each_with_only_its_material(self):
@@ -373,6 +384,46 @@ class RunPart(unittest.TestCase):
             lines = json.load(f)
         self.assertEqual(lines[0], {"finding": "F01", "outcome": "fix_now", "second_reader": "stands",
                                     "line": "One line."})
+
+    def lines(self):
+        with open(os.path.join(self.out, "for-the-owner.json"), encoding="utf-8") as f:
+            return json.load(f)
+
+    def test_a_record_the_two_readers_disagree_on_is_looked_at_again_with_both_reasons(self):
+        self.writes["judge"]["record-F02.json"]["reason"] = "No place of ours is touched."
+        self.writes["second"]["verdicts.json"]["verdicts"][1] = {
+            "finding": "F02", "verdict": "wrong", "what_is_wrong": "The Mac's settings are.", "should_be": "fix_now"}
+        result = self.go()
+        self.assertEqual(self.lines()[1], {
+            "finding": "F02", "outcome": "look_again_later", "second_reader": "wrong", "line": "Two.",
+            "judge_outcome": "not_for_us", "judge_reason": "No place of ours is touched.",
+            "second_outcome": "fix_now", "second_reason": "The Mac's settings are.", "look_again_on": "2026-12-29"})
+        self.assertEqual(result["outcomes"], {"fix_now": 1, "look_again_later": 1})
+        self.assertIn("records the two readers disagree on 1",
+                      daily.public_summary(result, {"items": [], "day": None, "links": []}))
+
+    def test_a_change_of_a_shared_rule_is_read_once_more_by_the_stronger_model(self):
+        self.writes["judge"]["record-F01.json"]["changes"] = [{"file": "places/master/working-rules.md",
+                                                               "route": "master"}]
+        self.writes["look-01"] = {"verdicts.json": {"verdicts": [
+            {"finding": "F01", "verdict": "wrong", "what_is_wrong": "The page says otherwise.", "should_be": "told_to_you"}]}}
+        result = self.go()
+        self.assertEqual(self.models[-1], ("look-01", "claude-opus-5-6"))
+        self.assertEqual((self.lines()[0]["outcome"], self.lines()[0]["second_reader"]), ("look_again_later", "wrong"))
+        self.assertEqual(result["counts"]["look"], [0, 1])
+        self.assertEqual(result["costs"]["look"], 10)
+
+    def test_a_change_the_stronger_model_gave_no_word_on_has_no_verdict(self):
+        self.writes["judge"]["record-F01.json"]["changes"] = [{"route": "master"}]
+        self.writes["look-01"] = {}
+        self.go()
+        self.assertEqual(self.lines()[0]["second_reader"], "no verdict")
+
+    def test_a_run_without_a_change_of_a_shared_rule_starts_no_stronger_model(self):
+        self.writes["judge"]["record-F01.json"]["changes"] = [{"route": "thread"}]
+        result = self.go()
+        self.assertEqual([n for n, _ in self.models], ["reader", "judge", "second-01"])
+        self.assertNotIn("look", result["ends"])
 
     def test_a_judge_whose_records_are_refused_is_told_why_and_its_corrected_record_counts(self):
         self.corrects = {"again-record-F02.json": {"finding": "F02", "outcome": "told_to_you", "fixed": True}}
