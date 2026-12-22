@@ -35,11 +35,19 @@ same_at() { # repo ref file -> 0 when the file at that ref already holds this co
   [ -s "$f" ] && [ "$(body "$f")" = "$(body "$work/$3")" ]
 }
 all_same_at() { local x; for x in $FILES; do same_at "$1" "$2" "$x" || return 1; done; }
-merge_or_queue() { # repo number: merge now if nothing is required, else let GitHub merge when checks pass
-  local id; id=$(gh api "repos/$1/pulls/$2" --jq .node_id)
-  gh api graphql -f query='mutation($id:ID!){enablePullRequestAutoMerge(input:{pullRequestId:$id,mergeMethod:SQUASH}){clientMutationId}}' -f id="$id" >/dev/null 2>&1 \
-    || gh api -X PUT "repos/$1/pulls/$2/merge" -f merge_method=squash >/dev/null 2>&1 \
-    || echo "  note $1#$2: waiting (checks running, or auto-merge is off in the repository's settings)"
+merge_or_queue() { # repo number: let GitHub merge when the checks pass; where it can't, merge only a copy whose checks passed
+  local pull id state sha written
+  pull=$(gh api "repos/$1/pulls/$2" --jq '[.node_id, .mergeable_state, .head.sha] | join(" ")')
+  read -r id state sha <<<"$pull"
+  gh api graphql -f query='mutation($id:ID!){enablePullRequestAutoMerge(input:{pullRequestId:$id,mergeMethod:SQUASH}){clientMutationId}}' -f id="$id" >/dev/null 2>&1 && return
+  # "clean" means every check GitHub knows of has passed ("unstable": one is running or failed). In a
+  # commit's first ten minutes its checks may not have started, so that copy waits for the next round.
+  if [ "$state" = clean ]; then
+    written=$(date -d "$(gh api "repos/$1/commits/$sha" --jq .commit.committer.date)" +%s 2>/dev/null)
+    [ -n "$written" ] && [ $(( $(date +%s) - written )) -ge 600 ] \
+      && gh api -X PUT "repos/$1/pulls/$2/merge" -f merge_method=squash -f sha="$sha" >/dev/null 2>&1 && return
+  fi
+  echo "  note $1#$2: waiting (its checks have not all passed yet; the next round looks again)"
 }
 repos=${REPOS:-$(gh api --paginate /installation/repositories --jq '.repositories[] | select(.archived|not) | .full_name')}
 fail=0
