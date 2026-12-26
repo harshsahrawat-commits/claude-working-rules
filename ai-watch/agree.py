@@ -13,7 +13,7 @@ the history ("in place of Opus 5.5") is no contradiction, and agree.json lists t
   python3 ai-watch/agree.py --places <folder> --report <file.json>
 
 <folder> is the snapshot (ai-watch/snapshot.py); its facts/ describe, so they are not compared. The
-report holds the lines; the public log gets counts. Tests: ai-watch/test_agree.py.
+report holds the lines; the public log gets counts, also of those the last report did not hold. Tests: ai-watch/test_agree.py.
 """
 import argparse
 import json
@@ -112,9 +112,16 @@ def main(argv=None):
     except Broken as error:
         print(f"contradictions: stopped: {error}")
         return 2
+    # What the last list held already is not new, also when it moved to another line of its file.
+    known = set()
+    if os.path.isfile(args.report):
+        with open(args.report, encoding="utf-8") as f:
+            known = {(c["file"], c["words"], c["what"]) for c in json.load(f)["contradictions"]}
+    new = [c for c in got if (c["file"], c["words"], c["what"]) not in known]
     with open(args.report, "w", encoding="utf-8") as f:
         json.dump({"contradictions": got}, f, indent=1, ensure_ascii=False)
     print(f"contradictions between places: {len(got)} in {len({c['file'] for c in got})} files")
+    print(f"new since the last list: {len(new)}")
     return 0
 
 

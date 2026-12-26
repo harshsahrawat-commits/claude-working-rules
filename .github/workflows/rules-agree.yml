@@ -3,8 +3,7 @@
 #
 # A run left to work alone (the owner's rule): it is finished when that list is saved; it checks itself with its own
 # tests first; it touches nothing but that one file; it stops after 15 minutes; its last line is its problem
-# report. It turns red when it stops early, and once each time the list changes and is not empty, so a new
-# contradiction is seen without every later run failing for the same one.
+# report. It turns red when it stops early, and once for each new contradiction, never again for the same one.
 #
 # This log is public: counts and passed or failed, never a rule's words or a project's name.
 name: "Check that the rules agree"
@@ -39,21 +38,22 @@ jobs:
       - name: Check that no two places contradict each other
         run: |
           python3 ai-watch/snapshot.py --master . --kept data/places-kept --out "$RUNNER_TEMP/snapshot/places"
-          python3 ai-watch/agree.py --places "$RUNNER_TEMP/snapshot/places" --report data/contradictions.json
+          python3 ai-watch/agree.py --places "$RUNNER_TEMP/snapshot/places" --report data/contradictions.json | tee "$RUNNER_TEMP/said.txt"
+          echo "NEW=$(sed -n 's/^new since the last list: //p' "$RUNNER_TEMP/said.txt")" >> "$GITHUB_ENV"
           git -C data add contradictions.json
       - name: Keep the list in the private repository
         run: |
           kept=$(bash ai-watch/save.sh data "Rules checked for contradictions" "rules-agree-$GITHUB_RUN_ID") || true
           echo "the private repository: $kept"
-          found=$(python3 -c 'import json; print(len(json.load(open("data/contradictions.json"))["contradictions"]))')
           case "$kept" in
-            "saved: nothing to save") echo "Problem report: none" ;;
-            "saved: "[0-9]*)
-              if [ "$found" = 0 ]; then echo "Problem report: none"; exit 0; fi
-              echo "Problem report: the list of contradictions changed and holds $found. The lines are in contradictions.json of the private repository."
-              exit 1 ;;
+            "saved: nothing to save"|"saved: "[0-9]*) ;;
             *) echo "Problem report: the list was not saved on the private repository's main branch."; exit 1 ;;
           esac
+          if [ "$NEW" != 0 ]; then
+            echo "Problem report: new contradictions: $NEW. The lines are in contradictions.json of the private repository."
+            exit 1
+          fi
+          echo "Problem report: none"
       - name: Say so when it stopped
         if: failure()
         run: echo "The run is red at the step marked failed above. No rule was changed."
