@@ -23,23 +23,32 @@ def one_line(home):
     rules = os.path.join(home, ".claude-master-copy", "local.md")     # the file the line names, wherever this runs
     if not os.path.isfile(rules) or not os.path.getsize(rules):       # missing or empty, it would load no rules
         return "no local.md"
+    done = path + ".switched"      # says a switch was finished: the saved copy alone would not (it is made first)
     text = None
     if os.path.exists(path):
         with open(path, "rb") as f:
             text = f.read()
         if text.strip() == ONE_LINE.strip().encode():
+            mark(done)
             return "one line"
         if text.strip() and hashlib.sha256(text).hexdigest() != CARRIED:
             return "own text"
-        kept = path + ".before-local-md"
-        if text.strip() and os.path.exists(kept):
-            return "put back"                    # switched once, and the owner copied the old file back: it stays
+        if text.strip() and os.path.exists(done):
+            return "put back"                    # switched once, and the owner put the old file back: it stays
         if text.strip():
-            shutil.copyfile(path, kept)
+            shutil.copyfile(path, path + ".before-local-md")
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w", encoding="utf-8") as f:   # written in place, so a link to the file stays a link
         f.write(ONE_LINE)
+    mark(done)
     return "switched"
+
+
+def mark(done):
+    if not os.path.exists(done):
+        with open(done, "w", encoding="utf-8") as f:
+            f.write("The Mac helper made CLAUDE.md the one line that loads local.md. Keep this file: with it, an old "
+                    "CLAUDE.md put back here stays.\n")
 
 
 def main(argv=None):

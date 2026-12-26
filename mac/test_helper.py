@@ -49,6 +49,32 @@ class TheRuleFile(unittest.TestCase):
         self.assertEqual(helper.one_line(self.home), "put back")
         self.assertEqual(self.read(self.path), OLD)
 
+    def test_the_old_file_moved_back_by_the_owner_stays(self):
+        self.put(self.path, OLD)
+        helper.one_line(self.home)
+        os.replace(self.path + ".before-local-md", self.path)
+        self.assertEqual(helper.one_line(self.home), "put back")
+        self.assertEqual(self.read(self.path), OLD)
+
+    def test_a_switch_that_failed_halfway_is_tried_again_the_next_night(self):
+        self.put(self.path, OLD)
+
+        def refused(path, mode="r", **more):
+            if path == self.path and mode == "w":
+                raise PermissionError(path)
+            return open(path, mode, **more)
+        with mock.patch.object(helper, "open", refused, create=True), self.assertRaises(PermissionError):
+            helper.one_line(self.home)
+        self.assertEqual(self.read(self.path), OLD)
+        self.assertEqual(helper.one_line(self.home), "switched")
+        self.assertEqual(self.read(self.path + ".before-local-md"), OLD)
+
+    def test_a_mac_that_stopped_right_after_the_switch_still_lets_the_owner_put_the_file_back(self):
+        self.put(self.path, helper.ONE_LINE)
+        self.assertEqual(helper.one_line(self.home), "one line")
+        self.put(self.path, OLD)
+        self.assertEqual(helper.one_line(self.home), "put back")
+
     def test_a_file_with_any_other_text_is_left_alone(self):
         self.put(self.path, OLD + "- **A rule the owner added.**\n")
         self.assertEqual(helper.one_line(self.home), "own text")
