@@ -67,6 +67,12 @@ class RobotMerge(unittest.TestCase):
             self.assertEqual(len(calls), new_commits, state)
         self.assertEqual(len(self.merge("clean", first="next_round")[0]), 1)
 
+    def test_a_copy_whose_check_failed_is_tried_again_on_the_project_as_it_is_now_after_an_hour(self):
+        for state in ("unstable", "blocked"):
+            for minutes, new_commits in ((59, 0), (61, 1)):
+                calls, _ = self.merge(state, minutes=minutes, first="next_round", wanted="/update-branch ")
+                self.assertEqual(len(calls), new_commits, (state, minutes))
+
     def test_where_github_merges_the_copy_it_is_kept_up_to_date_with_the_project(self):
         calls, _ = self.merge("blocked", auto_merge=True, first="next_round", wanted="/update-branch ")
         self.assertEqual(len(calls), 1)

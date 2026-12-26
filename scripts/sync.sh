@@ -36,8 +36,8 @@ same_at() { # repo ref file -> 0 when the file at that ref already holds this co
 }
 all_same_at() { local x; for x in $FILES; do same_at "$1" "$2" "$x" || return 1; done; }
 merge_or_queue() { # repo number: let GitHub merge when the checks pass; where it can't, merge only a copy whose checks passed
-  local pull id sha age
-  outcome=waiting state=
+  local pull id sha
+  outcome=waiting state= age=0
   pull=$(gh api "repos/$1/pulls/$2" --jq '[.node_id, .mergeable_state, .head.sha] | join(" ")')
   read -r id state sha <<<"$pull"
   gh api graphql -f query='mutation($id:ID!){enablePullRequestAutoMerge(input:{pullRequestId:$id,mergeMethod:SQUASH}){clientMutationId}}' -f id="$id" >/dev/null 2>&1 \
@@ -45,10 +45,10 @@ merge_or_queue() { # repo number: let GitHub merge when the checks pass; where i
   # "clean" means every check GitHub knows of has passed ("unstable": one is running or failed). In a
   # commit's first ten minutes its checks may not have started, so that copy waits for the next round;
   # so does one whose age can't be read.
-  if [ "$state" = clean ]; then
-    age=$(gh api "repos/$1/commits/$sha" --jq 'now - (.commit.committer.date | fromdateiso8601) | floor' 2>/dev/null)
-    [[ "$age" =~ ^[0-9]+$ ]] && [ "$age" -ge 600 ] \
-      && gh api -X PUT "repos/$1/pulls/$2/merge" -f merge_method=squash -f sha="$sha" >/dev/null 2>&1 \
+  age=$(gh api "repos/$1/commits/$sha" --jq 'now - (.commit.committer.date | fromdateiso8601) | floor' 2>/dev/null)
+  [[ "$age" =~ ^[0-9]+$ ]] || age=0
+  if [ "$state" = clean ] && [ "$age" -ge 600 ]; then
+    gh api -X PUT "repos/$1/pulls/$2/merge" -f merge_method=squash -f sha="$sha" >/dev/null 2>&1 \
       && { outcome=merged; return; }
   fi
   echo "  note $1#$2: waiting (GitHub says '$state'; the next round looks again)"
@@ -56,8 +56,10 @@ merge_or_queue() { # repo number: let GitHub merge when the checks pass; where i
 next_round() { # repo number: a copy that already waits
   merge_or_queue "$1" "$2"
   # Bringing the branch up to date makes a new commit, whose checks and ten minutes start again. So where
-  # the robot merges the copy itself, that happens only when GitHub refuses a branch that is behind.
-  if [ $outcome = queued ] || { [ $outcome = waiting ] && [ "$state" = behind ]; }; then
+  # the robot merges the copy itself, that happens only when GitHub refuses a branch that is behind, or
+  # after an hour without passing: a check may have failed on something the project has fixed since.
+  # GitHub makes no commit when the branch already holds the project's latest.
+  if [ $outcome = queued ] || { [ $outcome = waiting ] && { [ "$state" = behind ] || { [ "$state" != clean ] && [ "$age" -ge 3600 ]; }; }; }; then
     gh api -X PUT "repos/$1/pulls/$2/update-branch" >/dev/null 2>&1
   fi
 }
