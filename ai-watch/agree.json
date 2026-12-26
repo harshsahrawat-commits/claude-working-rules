@@ -5,6 +5,7 @@
   {"what": "effort above high", "since": "2026-12-08", "pattern": "--effort[ =](?:xhigh|max)\\b|\\bat (?:extra high|xhigh|max) effort\\b|\\bat xhigh\\b|effort(?:Level)?\"?\\s*[:=]\\s*\"?(?:xhigh|max)\\b"}
  ],
  "allowed": [
+  {"file": "master/code-review.md", "contains": "on Opus 5.5 or later the command otherwise hides", "why": "says from which model on the review command behaves this way; it chooses no model"},
   {"file": "projects/bAIyo2/CLAUDE.md", "contains": "Per-role model tiering", "why": "the models inside the product, which are the owner's product decision"},
   {"file": "projects/the-sahrawat-portfolio/CLAUDE.md", "contains": "Harsh's choice of 12 November 2026", "why": "a stricter line the owner chose for this project; asked again before it changes"}
  ]
