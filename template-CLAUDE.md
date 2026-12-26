@@ -19,7 +19,8 @@ Read `docs/PRODUCT.md` before changing what it does, `docs/DESIGN.md` before cha
 
 ## Production
 
-<!-- What may be read, what needs the owner's approval, how a release happens. -->
+<!-- What may be read, what needs the owner's approval, how a release happens. With a database: how to start the
+     local copy, how a change reaches production, and whether production holds real people's data. -->
 
 ## The words we use
 
