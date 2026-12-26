@@ -42,19 +42,34 @@ jobs:
           echo "NEW=$(sed -n 's/^new since the last list: //p' "$RUNNER_TEMP/said.txt")" >> "$GITHUB_ENV"
           git -C data add contradictions.json
       - name: Keep the list in the private repository
+        id: keep
         run: |
           kept=$(bash ai-watch/save.sh data "Rules checked for contradictions" "rules-agree-$GITHUB_RUN_ID") || true
           echo "the private repository: $kept"
           case "$kept" in
             "saved: nothing to save"|"saved: "[0-9]*) ;;
-            *) echo "Problem report: the list was not saved on the private repository's main branch."; exit 1 ;;
+            *) exit 1 ;;
           esac
-          if [ "$NEW" != 0 ]; then
-            echo "Problem report: new contradictions: $NEW. The lines are in contradictions.json of the private repository."
-            exit 1
-          fi
-          echo "Problem report: none"
-      - name: Say so when it stopped
-        if: failure()
+      - name: Turn red for a new contradiction
+        id: fresh
         run: |
-          echo "Problem report: the run is red at the step marked failed above. No rule was changed."
+          echo "new contradictions: $NEW"
+          [ "$NEW" = 0 ]
+      - name: Problem report
+        if: always()
+        env:
+          JOB: ${{ job.status }}
+          KEEP: ${{ steps.keep.outcome }}
+          FRESH: ${{ steps.fresh.outcome }}
+        run: |
+          if [ "$JOB" = success ]; then
+            echo "Problem report: none"
+          elif [ "$FRESH" = failure ]; then
+            echo "Problem report: new contradictions: $NEW. The list is saved; the lines to settle are in contradictions.json of the private repository."
+          elif [ "$KEEP" = failure ]; then
+            echo "Problem report: the list was not saved on the private repository's main branch. This run's list is lost; the next run makes it again."
+          elif [ "$JOB" = cancelled ]; then
+            echo "Problem report: the run was stopped before it finished (its 15 minutes ran out, or someone cancelled it). The next run checks again."
+          else
+            echo "Problem report: the run failed before the list was saved, at the step marked failed above. The rules were not compared, or the result was not kept."
+          fi
