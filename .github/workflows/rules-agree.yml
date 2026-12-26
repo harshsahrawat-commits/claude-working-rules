@@ -56,4 +56,4 @@ jobs:
           echo "Problem report: none"
       - name: Say so when it stopped
         if: failure()
-        run: echo "The run is red at the step marked failed above. No rule was changed."
+        run: echo "Problem report: the run is red at the step marked failed above. No rule was changed."
