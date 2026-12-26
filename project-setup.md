@@ -32,28 +32,36 @@ This file is the master copy of these steps. The owner's skill `project-setup` f
 
 Add also the repository's own commands that erase data or write to production (its database tool's reset, push or delete against the hosted project), found from its docs; Rahat's `.claude/settings.json` is the model. Threads of a Claude Code project do not load these rules, so they guard the Mac and Terminal sessions; a rule threads must keep also needs a CI check.
 
-## 4. The verify skill
+## 4. A copy of the database
+
+Only where the project has a database. `working-rules.md` ("Secrets and safety") has every database change pass on a copy before production.
+
+- **The copy.** The repository starts its own database locally in Docker with one command, builds it from the migration files and fills it with made-up data; the tests run against it and refuse a hosted address. If this is missing, add it.
+- **The way to production.** A GitHub job applies one reviewed migration at a time after checking for itself the clean review, the green checks and the exact commit, and after a dry run that lists only that migration. Rahat's `.github/workflows/promote-migration.yml` is the model, and its `CLAUDE.md` ("Production write", "Promote migration") the wording. The job goes in a pull request of its own, reviewed as sensitive, and the owner gives one yes before it is first switched on, because it can write to a live database. They add the database password to GitHub themselves, once. Until then the project keeps the route it has.
+- **What stays.** Never loosen an approval the project already asks for. Write in `CLAUDE.md`, "Production", which route the project uses, and whether production holds real people's data.
+
+## 5. The verify skill
 
 If the repository has no `.claude/skills/verify/SKILL.md`, write one from the master's `templates/verify-SKILL.md`: how to start the product, the light check for every commit, the full check once before merging, and what passing looks like. A part that is checked differently (a phone app, a second website) gets its own in that folder's `.claude/skills/verify/`. Move the checking steps out of `CLAUDE.md` (or `AGENTS.md`, where step 2 used it) into it; approvals, production rules and any rule a reviewer must be able to quote stay there, and no rule is lost or loosened on the way. Run every command you write, only against a local or throwaway database, never a hosted one; one that cannot run here is marked so, with where it runs instead. The reason: Claude Code runs a repository's own verify skill before each commit (version 2.1.286 or later), and `CLAUDE.md` is read in full at the start of every session while a skill is read only when used.
 
-## 5. The principle files
+## 6. The principle files
 
 If `docs/PRODUCT.md`, `docs/DESIGN.md` or `docs/SECURITY.md` is missing, draft it from the master's `templates/`, one page each, only from what the owner already decided and what the repository shows, linking to long documents instead of copying them. In `docs/SECURITY.md` every "Not a worry" line stays marked unconfirmed, and counts for nothing, until the owner says yes to it; ask with one short list. In a public repository nothing unconfirmed goes in the file: ask first, and a line that would help an attacker stays in project memory even after the yes. Name the three files and when to read each in one line of `CLAUDE.md` (or `AGENTS.md`, as in step 2), as plain paths, never with an `@`, which would load them into every session.
 
-## 6. The reviewer
+## 7. The reviewer
 
 In a Claude Code project with no reviewer thread yet, ask the coordinator to start one named "Review pull requests before merging" that follows `docs/code-review.md`, "The reviewer's steps". If the project already has a long-running reviewer thread, tell it (or ask the coordinator to tell it) that its instructions are the shared `docs/code-review.md` plus "Code review in this project", and that it hands over to a fresh thread after about fifteen reviews or one day.
 
-## 7. Decision cards
+## 8. Decision cards
 
 If the decision-cards plugin is installed and the project has no decision-cards settings, run `/decision-cards:setup`. If the plugin is missing, tell the owner in one line where to add it (Project settings > Plugins in a Claude project, or Plugins > Add on the Mac).
 
 There is no test space and no trial: cards go straight into the project's decisions space as drafts, and each becomes final when the owner taps Good to go on its cards page (the owner, 7 and 8 December 2026). A Claude Code project keeps its settings in its project files and saves cards in a daily sweep, about twenty minutes before the 9 PM check, which a session also starts at once when the owner signs off (the owner, 11 December 2026, in place of the hourly sweep, because most hourly runs found nothing). A repository also worked on in sessions outside a project gets `.claude/decision-cards.json` with `mode` standalone, so those sessions save their own drafts near their end; the setup says how.
 
-## 8. Supermemory
+## 9. Supermemory
 
 Run `/supermemory:status`. If the repository has no `.claude/.supermemory-claude/config.json`, add one that pins the container tag the plugin reports (`repoContainerTag`), so every session of the project saves to the same place.
 
-## 9. Finish
+## 10. Finish
 
-Land the repository changes in one pull request, reviewed under the standard it adds (this first copy is reviewed like any change; only the robot's later updates skip review). In a repository whose default branch takes direct pushes and has no history of pull requests, commit them to the default branch with the message "Set up the owner's way of working" instead. Then report in a few lines: shared copies, robot access, CLAUDE.md, deny rules, verify skill, principle files, reviewer, decision cards, Supermemory.
+Land the repository changes in one pull request, reviewed under the standard it adds (this first copy is reviewed like any change; only the robot's later updates skip review). In a repository whose default branch takes direct pushes and has no history of pull requests, commit them to the default branch with the message "Set up the owner's way of working" instead. Then report in a few lines: shared copies, robot access, CLAUDE.md, deny rules, database copy, verify skill, principle files, reviewer, decision cards, Supermemory.
