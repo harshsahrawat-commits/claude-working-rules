@@ -6,6 +6,7 @@ Harsh's rules for how Claude works, in every project, and one place that shows h
 - `code-review.md`: the review standard for every repository.
 - `local.md`: the rules for Harsh's Mac alone. The Mac's `~/.claude/CLAUDE.md` is one line that loads it, and the Mac helper (`mac/`) keeps the Mac's copy up to date at log-in and each night.
 - `template-CLAUDE.md`: the starter CLAUDE.md for a new repository.
+- `templates/`: the starting points for a project's verify skill and its `docs/PRODUCT.md`, `docs/DESIGN.md` and `docs/SECURITY.md`.
 - `project-setup.md`: the steps that bring a repository into this way of working (the skill `project-setup` follows them).
 - `project-instructions-starter.md`: the instructions to paste into a new Claude Code project's settings.
 - `projects/<repository>/CLAUDE.md`: a copy of each project's own CLAUDE.md, copied whole. The public check (`scripts/public_check.py`) holds a copy back only when it holds something shaped like a key.
