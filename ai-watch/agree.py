@@ -5,15 +5,14 @@ two sentences and know that they disagree, so this one checks what can be checke
 
   - every place that names a model names the version the shared rules name (the line of working-rules.md that
     begins "Choose the model for the job, latest generation only (...)" is the source);
-  - no place still holds the words of a rule the owner took back (the list in ai-watch/agree.json);
-  - after a change, the replaced line is not left standing word for word in another place.
+  - no place still holds the words of a rule the owner took back (the list in ai-watch/agree.json).
 
-Everything else stays with the judge, who must name every place that says the same thing. A line that tells
+It cannot see two sentences that disagree in other words. A line that tells
 the history ("in place of Opus 5.5") is no contradiction, and agree.json lists the lines that may differ.
 
   python3 ai-watch/agree.py --places <folder> --report <file.json>
 
-<folder> is the day's snapshot (ai-watch/snapshot.py); its facts/ describe, so they are not compared. The
+<folder> is the snapshot (ai-watch/snapshot.py); its facts/ describe, so they are not compared. The
 report holds the lines; the public log gets counts. Tests: ai-watch/test_agree.py.
 """
 import argparse
@@ -27,7 +26,6 @@ RULES = "master/working-rules.md"
 NAMED = re.compile(r"latest generation only \(([^)]*)\)")
 MODEL = re.compile(r"\b(Opus|Sonnet|Haiku|Fable) (\d+(?:\.\d+)?)\b|\bclaude-(opus|sonnet|haiku|fable)-(\d+)(?:-(\d)(?!\d))?")
 HISTORY = re.compile(r"\b(?:in place of|instead of|moved\b[^.;]*?\bfrom|replaced|came after)\b")
-LONG_ENOUGH = 40
 
 
 class Broken(Exception):
@@ -88,18 +86,6 @@ def contradictions(texts, table):
                       for d in table["dropped"] if _holds(d["pattern"], line)}
             out += [{"file": file, "line": number, "words": line.strip(), "what": what} for what in sorted(wrong)]
     return out
-
-
-def introduced(before, after, replaced, table):
-    """The contradictions a change brings: those not there before it, and its old lines left in other places."""
-    known = {(c["file"], c["words"], c["what"]) for c in contradictions(before, table)}
-    new = [c for c in contradictions(after, table) if (c["file"], c["words"], c["what"]) not in known]
-    old = {line.strip() for line in replaced if len(line.strip()) >= LONG_ENOUGH}
-    for file in sorted(after):
-        for number, line in enumerate(after[file].split("\n"), 1):
-            if line.strip() in old:
-                new.append({"file": file, "line": number, "words": line.strip(), "what": "still holds the line that was replaced"})
-    return new
 
 
 def read(places):

@@ -1,0 +1,59 @@
+# Checks that no two places of the owner's rules contradict each other (ai-watch/agree.py). No model runs here and
+# no rule changes: the list of contradictions is kept in the private repository `ai-watch`, contradictions.json.
+#
+# A run left to work alone (the owner's rule): it is finished when that list is saved; it checks itself with its own
+# tests first; it touches nothing but that one file; it stops after 15 minutes; its last line is its problem
+# report. It turns red when it stops early, and once each time the list changes and is not empty, so a new
+# contradiction is seen without every later run failing for the same one.
+#
+# This log is public: counts and passed or failed, never a rule's words or a project's name.
+name: "Check that the rules agree"
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "33 */3 * * *"
+concurrency:
+  group: rules-agree
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  agree:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - name: Test the programs with made-up material
+        run: python3 -m unittest ai-watch/test_agree.py ai-watch/test_save.py ai-watch/test_snapshot.py
+      - name: Fetch the private repository
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          repository: ${{ github.repository_owner }}/ai-watch
+          token: ${{ secrets.AI_WATCG_GITHUB_TOKEN }}
+          path: data
+          fetch-depth: 0     # save.sh puts its commit on top of what another job saved meanwhile
+      - name: Check that no two places contradict each other
+        run: |
+          python3 ai-watch/snapshot.py --master . --kept data/places-kept --out "$RUNNER_TEMP/snapshot/places"
+          python3 ai-watch/agree.py --places "$RUNNER_TEMP/snapshot/places" --report data/contradictions.json
+          git -C data add contradictions.json
+      - name: Keep the list in the private repository
+        run: |
+          kept=$(bash ai-watch/save.sh data "Rules checked for contradictions" "rules-agree-$GITHUB_RUN_ID") || true
+          echo "the private repository: $kept"
+          found=$(python3 -c 'import json; print(len(json.load(open("data/contradictions.json"))["contradictions"]))')
+          case "$kept" in
+            "saved: nothing to save") echo "Problem report: none" ;;
+            "saved: "[0-9]*)
+              if [ "$found" = 0 ]; then echo "Problem report: none"; exit 0; fi
+              echo "Problem report: the list of contradictions changed and holds $found. The lines are in contradictions.json of the private repository."
+              exit 1 ;;
+            *) echo "Problem report: the list was not saved on the private repository's main branch."; exit 1 ;;
+          esac
+      - name: Say so when it stopped
+        if: failure()
+        run: echo "The run is red at the step marked failed above. No rule was changed."
