@@ -1,6 +1,6 @@
 # The AI watch
 
-The AI watch keeps the owner's way of working with Claude current. Each morning it reads what is new under the links the owner gave, works out whether, where and how each new thing applies to the rules in this repository, changes a rule itself where that is right, and tells the owner in one line. It is run by Claude agents that Anthropic hosts (managed agents) and paid from the owner's monthly API credit. The owner approved its plan on 21 December 2026; it replaces the weekly watch in `watch/`, which stays as it is until this one is finished.
+The AI watch keeps the owner's way of working with Claude current. Each morning it reads what is new under the links the owner gave, works out whether, where and how each new thing applies to the rules in this repository, changes a rule itself where that is right, and tells the owner in one line. It is run by Claude agents that Anthropic hosts (managed agents) and paid from the owner's monthly API credit. The owner approved its plan on 21 December 2026. On 26 December 2026 the owner chose to retire the agents, and the paid jobs are switched off.
 
 It is being built step by step. What is here so far:
 

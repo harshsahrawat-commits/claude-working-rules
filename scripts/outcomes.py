@@ -195,7 +195,7 @@ def main():
     start = end - dt.timedelta(days=7)
     last = end - dt.timedelta(days=1)
     if os.environ.get("DRY_RUN") != "1" and os.path.exists(f"outcomes/{last:%Y-%m-%d}.md"):
-        print(f"Already counted: outcomes/{last:%Y-%m-%d}.md")  # the Saturday task and the cron both start it
+        print(f"Already counted: outcomes/{last:%Y-%m-%d}.md")  # a second start on the same day ends here
         return
     rows = [count(r, start, end) for r in projects()]
     lines = [f"# Outcomes, {start:%d %b} to {last:%d %b %Y}", "",

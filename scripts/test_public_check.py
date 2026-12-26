@@ -182,7 +182,7 @@ class CopiesGoInWhole(unittest.TestCase):
         for path in ("projects/rahat-app/CLAUDE.md", "projects/the-sahrawat-portfolio/CLAUDE.md"):
             self.assertTrue(pc.is_copy(path), path)
         for path in ("working-rules.md", "project-instructions-starter.md", "projects/projects.json",
-                     "projects/rahat-app/check.json", "local.md", "mac/CLAUDE.md", "watch/RUN.md", "CLAUDE.md"):
+                     "projects/rahat-app/check.json", "local.md", "mac/CLAUDE.md", "digests/2026-12-08.md", "CLAUDE.md"):
             self.assertFalse(pc.is_copy(path), path)
 
     def test_the_scan_lets_a_copy_through_but_not_the_masters_own_text(self):
@@ -197,10 +197,8 @@ class CopiesGoInWhole(unittest.TestCase):
             self.assertEqual(pc.main(["--scan", own]), 1)
 
 
-class TheWatchsRecordsOfAnthropicsPages(unittest.TestCase):
-    """The first watch run, 7 December 2026: the check read sha256 fingerprints as phone numbers, and the
-    public titles of Anthropic's own news (its new executives, a training programme) as private names, so
-    the fingerprints file could not be saved."""
+class Fingerprints(unittest.TestCase):
+    """7 December 2026: the check read sha256 fingerprints as phone numbers."""
 
     def test_a_fingerprint_is_not_a_phone_number(self):
         line = '"sha": "%s",' % j("b79cf", "98765", "43210", "ae6977640135df8a6b3f842a", "0123456789abcdef012345678")
@@ -209,13 +207,6 @@ class TheWatchsRecordsOfAnthropicsPages(unittest.TestCase):
     def test_a_real_phone_number_is_still_left_out(self):
         status, _, findings = check(j("Call +91 98", "765", " 43", "210 or 98", "765", "43210 today."))
         self.assertEqual(findings, [{"line": 1, "reason": "phone number"}])
-
-    def test_the_records_of_anthropics_pages_are_scanned_for_keys_alone(self):
-        for path in ("watch/state/pages.json", "watch/state/backlog.json", "watch/notes/anthropic-news.jsonl"):
-            self.assertTrue(pc.is_public_data(path), path)
-        for path in ("watch/RUN.md", "watch/page-data.json", "digests/2026-12-07.md", "watch/answers.md",
-                     "watch/notes/README.md", "working-rules.md"):
-            self.assertFalse(pc.is_public_data(path), path)
 
 
 class TheMacsOldHelper(unittest.TestCase):
@@ -241,7 +232,7 @@ class TheRepositoryItselfPasses(unittest.TestCase):
                     path = os.path.join(dirpath, name)
                     with open(path, encoding="utf-8") as f:
                         status, _, findings = pc.check_text(f.read(), PRINTS,
-                                                            whole=pc.whole_file(os.path.relpath(path, root)))
+                                                            whole=pc.is_copy(os.path.relpath(path, root)))
                     found += ["%s line %d: %s" % (os.path.relpath(path, root), x["line"], x["reason"]) for x in findings]
         self.assertEqual(found, [])
 

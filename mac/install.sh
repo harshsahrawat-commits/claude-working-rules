@@ -1,6 +1,7 @@
 #!/bin/bash
 # Sets up the Mac helper (mac/copy.sh) once: macOS then runs it whenever ~/.claude/CLAUDE.md changes, once a
 # night at 02:30, and at log-in. Safe to run again: it replaces its own set-up and nothing else.
+# From a new Mac, in Terminal: [ -d ~/.claude-master-copy ] || git clone https://github.com/harshsahrawat-commits/claude-working-rules.git ~/.claude-master-copy; bash ~/.claude-master-copy/mac/install.sh
 # Undo: launchctl bootout gui/$(id -u)/com.claude.mac-claude-md-copy; rm ~/Library/LaunchAgents/com.claude.mac-claude-md-copy.plist
 set -euo pipefail
 label=com.claude.mac-claude-md-copy
