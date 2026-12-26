@@ -1,5 +1,7 @@
 # Study this link
 
+**Switched off since 26 December 2026.** The owner is retiring the watch's agents, so a link put in the queue is not read and step 5 is refused. Do not switch the job back on. Read the link yourself in the owner's AI Watch project and answer there. The steps below stay as a record.
+
 What a Claude session does when the owner hands the AI watch something to study: a page, a video or a note of their own. The owner usually texts it to a Claude Duet channel, and Duet passes it to a Claude Code session or project that has the repositories `claude-working-rules` and `ai-watch`. That session follows these steps. The watch's own agents then read it, judge where it fits the owner's way of working and say what they would change, as they do for every collected page.
 
 1. **Say back what you understood**, in two plain sentences: what was sent and why the owner wants it read. Use the owner's words for the reason; where none came, say what you understood and that you guessed.

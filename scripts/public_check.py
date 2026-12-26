@@ -6,8 +6,8 @@ This repository is public. Two kinds of file pass this check:
 - The copies (projects/<repository>/CLAUDE.md) go in WHOLE, as the owner wrote them: no line
   is left out (the owner, 7 December 2026, 20:38 UTC, in place of leaving private lines out). Only
   something shaped like a secret or a key holds a copy back: the copy is not written, the last one stays,
-  and the weekly watch tells the owner. Use --whole for these.
-- The master's own text (the rules, the starter, the watch's notes) must also hold no private path, email
+  and the job that copies fails until the key is gone. Use --whole for these.
+- The master's own text (the rules, the starter, the digests) must also hold no private path, email
   address, phone number, ID number, person's name, school's name, children's data, private host or private
   word. Copying in, such a line is replaced by a marker that names the line and the reason, never the
   text; the scan (--scan) fails on it.
@@ -24,8 +24,7 @@ PUBLIC_CHECK_PRIVATE_WORDS (one per line), which stay outside the repository.
 
 Usage:
   public_check.py SOURCE --name NAME [--whole] [--out FILE] [--report FILE.json] [--words FILE]
-  public_check.py --scan PATH...   (exit 1 on any finding; the copies and the watch's records of Anthropic's
-                                    pages, watch/state/*.json and watch/notes/*.jsonl, are scanned for secrets alone)
+  public_check.py --scan PATH...   (exit 1 on any finding; the copies are scanned for secrets alone)
 Exit codes: 0 written (lines may have been left out), 2 whole file left out, 1 error or --scan finding.
 Works on the Python that ships with macOS (3.9) and on GitHub's machines; standard library only.
 """
@@ -43,10 +42,6 @@ ROOT = os.path.dirname(HERE)
 FINGERPRINTS = os.path.join(HERE, "public-check-words.sha256")
 # The copies, which go in whole: only a secret holds one back.
 COPY_PATH = re.compile(r"^projects/[^/]+/CLAUDE\.md$")
-# The weekly watch's records of Anthropic's public pages (addresses, titles, fingerprints and one-line notes):
-# nothing private can come into them, and the titles of Anthropic's own news name its people, so they too are
-# scanned for secrets alone (the first run, 7 December 2026).
-PUBLIC_DATA_PATH = re.compile(r"^watch/(?:state/[^/]+\.json|notes/[^/]+\.jsonl)$")
 
 # The owner's own name and handle are already public (the repository URL and README), so they may stay.
 OWNER_WORDS = {"Harsh", "harshsahrawat-commits"}
@@ -235,18 +230,8 @@ def line_reason(line, prints):
 
 
 def is_copy(path):
-    """True for a copy of a project's or the Mac's CLAUDE.md, given its path inside this repository."""
+    """True for a copy of a project's CLAUDE.md, which the scan checks for secrets alone, given its path inside this repository."""
     return bool(COPY_PATH.match(path.replace(os.sep, "/")))
-
-
-def is_public_data(path):
-    """True for the watch's records of Anthropic's public pages (watch/state/*.json, watch/notes/*.jsonl)."""
-    return bool(PUBLIC_DATA_PATH.match(path.replace(os.sep, "/")))
-
-
-def whole_file(path):
-    """True for a file the scan checks for secrets alone: a copy, or the watch's records of public pages."""
-    return is_copy(path) or is_public_data(path)
 
 
 def check_text(text, prints, whole=False):
@@ -304,7 +289,7 @@ def main(argv=None):
             rel = os.path.relpath(os.path.abspath(path), ROOT)
             try:
                 with open(path, encoding="utf-8") as f:
-                    status, _, findings = check_text(f.read(), prints, whole=whole_file(rel))
+                    status, _, findings = check_text(f.read(), prints, whole=is_copy(rel))
             except UnicodeDecodeError:
                 continue
             for fd in findings:

@@ -2,9 +2,8 @@
 """Copies each joined project's CLAUDE.md into projects/<repository>/CLAUDE.md, through the public check.
 
 The master shows in one place how the owner works with Claude: the shared rules, the Mac's own CLAUDE.md
-(local.md) and every project's CLAUDE.md (projects/, copied by this script). The weekly
-watch reads them side by side and suggests moving a rule that two or more projects repeat into the master
-(the owner, 7 December 2026).
+(local.md) and every project's CLAUDE.md (projects/, copied by this script), so a
+rule that two or more projects repeat can be seen and moved into the master (the owner, 7 December 2026).
 
 Copies go one way only: a project's CLAUDE.md changes in its own repository, and the copy follows. Never edit
 a copy here.
@@ -16,7 +15,8 @@ writes:
   projects/<name>/check.json  what the check found
 The copy goes in whole (the owner, 7 December 2026, 20:38 UTC: no line is left out). Only a file with
 anything shaped like a secret or a key is held back: the last copy stays, check.json names the line and
-the kind of secret (never the text), and the weekly watch tells the owner. Printed output names
+the kind of secret (never the text), and .github/workflows/copies.yml fails
+until the key is gone. Printed output names
 repositories, line numbers and reasons only, because this repository's logs are public. Needs the gh
 command. DRY_RUN=1 reads and checks but writes nothing.
 """

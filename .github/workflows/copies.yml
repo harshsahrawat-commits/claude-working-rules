@@ -1,7 +1,7 @@
 # Keeps this public repository safe and its copies current (the owner, 7 December 2026):
 # 1. On every push, the public check's tests run and every file here is scanned, so nothing private stays
 #    unnoticed (scripts/public_check.py; a failure shows the file, line and reason, never the text).
-# 2. Once an hour, and whenever the weekly watch asks, each joined project's CLAUDE.md is copied whole into
+# 2. Once an hour, each joined project's CLAUDE.md is copied whole into
 #    projects/<repository>/; the public check holds a copy back only when it holds something shaped like a
 #    key (scripts/copy_claude_md.py, projects/projects.json; the owner, 7 December 2026).
 # The rules robot's key only reads the projects; this workflow's own token saves the copies here.
@@ -22,9 +22,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-      - name: Test the public check and the watch's reader, and scan this repository
+      - name: Test the public check, the rules robot and the Mac helper, and scan this repository
         run: |
-          python3 -m unittest scripts/test_public_check.py scripts/test_sync.py watch/test_collect.py mac/test_helper.py
+          python3 -m unittest scripts/test_public_check.py scripts/test_sync.py mac/test_helper.py
           python3 scripts/public_check.py --scan $(git ls-files)
       - id: app
         uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2.2.2
@@ -45,3 +45,9 @@ jobs:
             commit -q -m "Copy the projects' CLAUDE.md files, checked"
           for i in 1 2 3; do git pull -q --rebase origin main && git push -q origin HEAD:main && exit 0; sleep 5; done
           exit 1
+      - name: Say when a copy is held back
+        run: |
+          if grep -l '"status": "file-left-out"' projects/*/check.json; then
+            echo "The file above names the line that holds something shaped like a key. Take it out and replace the key."
+            exit 1
+          fi

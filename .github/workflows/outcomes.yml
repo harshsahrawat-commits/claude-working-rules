@@ -1,8 +1,7 @@
 # The weekly outcome count (the owner, 9 December 2026; working-rules.md, "Outcomes are counted every week").
 # Every Saturday it counts the week before in each joined project (scripts/outcomes.py) and saves the numbers
-# in outcomes/. The Saturday Anthropic watch starts it (watch/RUN.md, step 2), because GitHub's own schedule
-# has fired only once in this repository; the schedule below stays as a backup, and a second start that week
-# finds the file already written and stops. The rules robot's key only reads the projects' pull requests.
+# in outcomes/. A second start on the same day finds the file already written and stops. The rules
+# robot's key only reads the projects' pull requests.
 name: Count the week's outcomes
 on:
   schedule:
