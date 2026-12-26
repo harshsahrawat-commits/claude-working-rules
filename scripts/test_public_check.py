@@ -174,15 +174,15 @@ class CopiesGoInWhole(unittest.TestCase):
             src, out = os.path.join(d, "a.md"), os.path.join(d, "o.md")
             with open(src, "w") as f:
                 f.write(self.PRIVATE)
-            self.assertEqual(pc.main([src, "--name", "mac/CLAUDE.md", "--whole", "--out", out]), 0)
+            self.assertEqual(pc.main([src, "--name", "projects/rahat-app/CLAUDE.md", "--whole", "--out", out]), 0)
             with open(out) as f:
                 self.assertEqual(f.read(), self.PRIVATE)
 
     def test_only_the_copies_are_scanned_for_keys_alone(self):
-        for path in ("projects/rahat-app/CLAUDE.md", "mac/CLAUDE.md"):
+        for path in ("projects/rahat-app/CLAUDE.md", "projects/the-sahrawat-portfolio/CLAUDE.md"):
             self.assertTrue(pc.is_copy(path), path)
         for path in ("working-rules.md", "project-instructions-starter.md", "projects/projects.json",
-                     "projects/rahat-app/check.json", "watch/RUN.md", "CLAUDE.md"):
+                     "projects/rahat-app/check.json", "local.md", "mac/CLAUDE.md", "watch/RUN.md", "CLAUDE.md"):
             self.assertFalse(pc.is_copy(path), path)
 
     def test_the_scan_lets_a_copy_through_but_not_the_masters_own_text(self):
@@ -216,6 +216,16 @@ class TheWatchsRecordsOfAnthropicsPages(unittest.TestCase):
         for path in ("watch/RUN.md", "watch/page-data.json", "digests/2026-12-07.md", "watch/answers.md",
                      "watch/notes/README.md", "working-rules.md"):
             self.assertFalse(pc.is_public_data(path), path)
+
+
+class TheMacsOldHelper(unittest.TestCase):
+    def test_the_old_helper_gets_nothing_to_push_back(self):
+        with tempfile.TemporaryDirectory() as box:
+            rules, out, report = (os.path.join(box, n) for n in ("CLAUDE.md", "out.md", "check.json"))
+            with open(rules, "w", encoding="utf-8") as f:
+                f.write("- **A rule.**\n")
+            self.assertEqual(pc.main([rules, "--name", "mac/CLAUDE.md", "--whole", "--out", out, "--report", report]), 2)
+            self.assertEqual(os.listdir(box), ["CLAUDE.md"])
 
 
 class TheRepositoryItselfPasses(unittest.TestCase):

@@ -3,7 +3,7 @@
 
 This repository is public. Two kinds of file pass this check:
 
-- The copies (projects/<repository>/CLAUDE.md, mac/CLAUDE.md) go in WHOLE, as the owner wrote them: no line
+- The copies (projects/<repository>/CLAUDE.md) go in WHOLE, as the owner wrote them: no line
   is left out (the owner, 7 December 2026, 20:38 UTC, in place of leaving private lines out). Only
   something shaped like a secret or a key holds a copy back: the copy is not written, the last one stays,
   and the weekly watch tells the owner. Use --whole for these.
@@ -42,7 +42,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 FINGERPRINTS = os.path.join(HERE, "public-check-words.sha256")
 # The copies, which go in whole: only a secret holds one back.
-COPY_PATH = re.compile(r"^(?:projects/[^/]+|mac)/CLAUDE\.md$")
+COPY_PATH = re.compile(r"^projects/[^/]+/CLAUDE\.md$")
 # The weekly watch's records of Anthropic's public pages (addresses, titles, fingerprints and one-line notes):
 # nothing private can come into them, and the titles of Anthropic's own news name its people, so they too are
 # scanned for secrets alone (the first run, 7 December 2026).
@@ -313,6 +313,11 @@ def main(argv=None):
         return bad
     if len(a.source) != 1 or not a.name:
         p.error("give one SOURCE and --name")
+    if a.name == "mac/CLAUDE.md":
+        # The Mac's helper of 7 December 2026 copied that file here. The night this change reaches the Mac, the old
+        # helper is still the one running: given nothing back, it pushes nothing, and the next run is the new one.
+        print("mac/CLAUDE.md: no longer copied, the Mac's rules live in local.md")
+        return 2
     try:
         with open(a.source[0], encoding="utf-8") as f:
             text = f.read()

@@ -32,7 +32,7 @@ ACTIONS = ("replace", "remove", "add_after", "by_thread")
 # The shared rule files the watch changes itself. Every other file is changed by a thread of the project.
 MASTER_FILES = ("working-rules.md", "code-review.md", "project-setup.md", "project-instructions-starter.md",
                 "local.md")
-NOT_YET = ("local.md",)   # a shared rule file the master does not hold yet; every snapshot holds the others
+NOT_YET = ("local.md",)   # snapshots kept from before the master held it (the paid trials) lack it; every new one has it
 FINDING_LINES = ("id", "item", "url", "page_date", "heading", "kind", "what_changed", "page_words", "details")
 RECORD_LINES = ("finding", "page_words", "url", "page_date", "kind", "today", "today_note", "gap", "places",
                 "places_note", "whose", "changes", "instead", "proof", "reason", "outcome", "by_date",

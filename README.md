@@ -4,10 +4,11 @@ Harsh's rules for how Claude works, in every project, and one place that shows h
 
 - `working-rules.md`: the rules for every project, Mac and cloud.
 - `code-review.md`: the review standard for every repository.
+- `local.md`: the rules for Harsh's Mac alone. The Mac's `~/.claude/CLAUDE.md` is one line that loads it, and the Mac helper (`mac/`) keeps the Mac's copy up to date at log-in and each night.
 - `template-CLAUDE.md`: the starter CLAUDE.md for a new repository.
 - `project-setup.md`: the steps that bring a repository into this way of working (the skill `project-setup` follows them).
 - `project-instructions-starter.md`: the instructions to paste into a new Claude Code project's settings.
-- `projects/<repository>/CLAUDE.md`: a copy of each project's own CLAUDE.md, and `mac/CLAUDE.md`: a copy of the Mac's `~/.claude/CLAUDE.md`, both whole. The public check (`scripts/public_check.py`) holds a copy back only when it holds something shaped like a key.
+- `projects/<repository>/CLAUDE.md`: a copy of each project's own CLAUDE.md, copied whole. The public check (`scripts/public_check.py`) holds a copy back only when it holds something shaped like a key.
 - `ai-watch/`: the AI watch, which is being built since 21 December 2026 to replace the weekly watch: each morning Claude agents read what is new under the links Harsh gave and judge whether, where and how it applies to these rules.
 - `watch/`: the weekly Anthropic watch, which compares what Anthropic publishes with these rules and suggests changes for Harsh to answer; `digests/` keeps each week's page.
 

@@ -44,7 +44,7 @@ class SnapshotTest(unittest.TestCase):
     def test_a_whole_snapshot_holds_the_masters_files_and_the_kept_ones(self):
         snapshot.build(self.master, self.kept, self.out, "2026-12-22")
         self.assertEqual(self.read("master/working-rules.md"), "master working-rules.md\n")
-        self.assertEqual(self.read("mac/CLAUDE.md"), "master mac/CLAUDE.md\n")
+        self.assertEqual(self.read("master/local.md"), "master local.md\n")
         self.assertEqual(self.read("projects/rahat-app/CLAUDE.md"), "rahat rules\n")
         self.assertEqual(self.read("projects/bAIyo2/CLAUDE.md"), "baiyo rules\n")
         self.assertIn("2026-12-22", self.read("README.md"))
@@ -77,8 +77,8 @@ class SnapshotTest(unittest.TestCase):
             snapshot.build(self.master, self.kept, self.out, "2026-12-22")
 
     def test_an_empty_rule_file_stops_the_day(self):
-        put(self.master, "mac/CLAUDE.md", "")
-        with self.assertRaisesRegex(snapshot.Broken, "mac/CLAUDE.md"):
+        put(self.master, "local.md", "")
+        with self.assertRaisesRegex(snapshot.Broken, "local.md"):
             snapshot.build(self.master, self.kept, self.out, "2026-12-22")
 
     def test_an_inventory_without_a_tabled_place_stops_the_day(self):
