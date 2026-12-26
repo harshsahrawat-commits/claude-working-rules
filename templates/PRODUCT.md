@@ -9,7 +9,9 @@ verified: <date> at <short commit>
 
 <!-- One page, for docs/PRODUCT.md. Take every line from something the owner already decided (decision cards,
      project memory, CLAUDE.md, existing docs) and name where. Never invent a principle: a gap goes under "Still
-     open" and to the owner as a question. Link to long documents, never copy them. Delete these comments. -->
+     open" and to the owner as a question. Link to long documents, never copy them. In a public repository
+     anyone can read this: no customer, school or person by name, no plan not yet announced, nothing quoted from
+     private memory without the owner's yes. Delete these comments. -->
 
 ## Who it is for
 

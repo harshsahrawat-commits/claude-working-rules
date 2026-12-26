@@ -7,8 +7,8 @@ verified: <date> at <short commit>
 
 # Design principles: <project>
 
-<!-- One page, for docs/DESIGN.md. Same rules as PRODUCT.md: only what the owner decided or the product already
-     does, each with its source; link to the full design system instead of copying it. A project with no screens
+<!-- One page, for docs/DESIGN.md. Same rules as PRODUCT.md, the one on public repositories included: only what
+     the owner decided or the product already does, each with its source; link to the full design system instead of copying it. A project with no screens
      says so and describes its messages or commands. Delete these comments. -->
 
 ## The feel

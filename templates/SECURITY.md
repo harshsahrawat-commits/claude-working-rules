@@ -31,7 +31,10 @@ verified: <date> at <short commit>
 
 <!-- What we knowingly do not defend against, and why. Each line starts "Unconfirmed:" until the owner says yes to
      that line; then "Yes, <owner>, <date>:". An unconfirmed line counts for nothing: Claude keeps defending
-     against it, and a reviewer still reports it. -->
+     against it, and a reviewer still reports it. A reviewer reads this file from the default branch, so a line
+     a pull request adds or changes counts for nothing in that pull request's own review.
+     In a public repository no unconfirmed line goes in: ask the owner first, and keep a line that would help an
+     attacker in project memory even after the yes. -->
 
 - Unconfirmed: <what, and why it is not a worry here>
 

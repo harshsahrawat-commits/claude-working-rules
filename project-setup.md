@@ -17,15 +17,7 @@ This file is the master copy of these steps. The owner's skill `project-setup` f
 - Keep the project's own content. Remove lines that only repeat a shared rule; where the project's line is stricter than the shared rule, keep it and tell the owner what differed. Never loosen a merge rule or an approval the repository already has.
 - **Code review in this project.** Fill this section (the template's last) from the repository itself, never from guesses: who uses the product, the default branch, the checks that must pass before a merge (CI workflows and branch rules), the real sensitive paths (signing in and sessions, who can see what, payments, personal data, the database and its migrations, CI workflow files), how planted faults are tested, and the extra checks. Move every line of an older "This project" section and of any review checklist (`REVIEW.md`, review rules in `CLAUDE.md` or `AGENTS.md`) here, in its own words, then delete the old checklist and repoint its mentions. Write "none yet" where the repository has nothing of that kind.
 
-## 3. The verify skill
-
-If the repository has no `.claude/skills/verify/SKILL.md`, write one from the master's `templates/verify-SKILL.md`: how to start the product, the light check for every commit, the full check once before merging, and what passing looks like. A part that is checked differently (a phone app, a second website) gets its own in that folder's `.claude/skills/verify/`. Move the checking steps out of `CLAUDE.md` into it; approvals, production rules and any rule a reviewer must be able to quote stay in `CLAUDE.md`, and no rule is lost or loosened on the way. Run every command you write; one that cannot run here is marked so, with where it runs instead. The reason: Claude Code runs a repository's own verify skill before each commit (version 2.1.286 or later), and `CLAUDE.md` is read in full at the start of every session while a skill is read only when used.
-
-## 4. The principle files
-
-If `docs/PRODUCT.md`, `docs/DESIGN.md` or `docs/SECURITY.md` is missing, draft it from the master's `templates/`, one page each, only from what the owner already decided and what the repository shows, linking to long documents instead of copying them. In `docs/SECURITY.md` every "Not a worry" line stays marked unconfirmed, and counts for nothing, until the owner says yes to it; ask with one short list. Name the three files and when to read each in one line of `CLAUDE.md`, as plain paths, never with an `@`, which would load them into every session.
-
-## 5. Deny rules
+## 3. Deny rules
 
 `working-rules.md` ("Secrets and safety") has every project deny force-pushes, reading `.env` files and its own commands that erase data or write to production, because auto mode would let them through. If `.claude/settings.json` lacks any of these, add it to `permissions.deny`, keeping every rule already there:
 
@@ -39,6 +31,14 @@ If `docs/PRODUCT.md`, `docs/DESIGN.md` or `docs/SECURITY.md` is missing, draft i
 ```
 
 Add also the repository's own commands that erase data or write to production (its database tool's reset, push or delete against the hosted project), found from its docs; Rahat's `.claude/settings.json` is the model. Threads of a Claude Code project do not load these rules, so they guard the Mac and Terminal sessions; a rule threads must keep also needs a CI check.
+
+## 4. The verify skill
+
+If the repository has no `.claude/skills/verify/SKILL.md`, write one from the master's `templates/verify-SKILL.md`: how to start the product, the light check for every commit, the full check once before merging, and what passing looks like. A part that is checked differently (a phone app, a second website) gets its own in that folder's `.claude/skills/verify/`. Move the checking steps out of `CLAUDE.md` (or `AGENTS.md`, where step 2 used it) into it; approvals, production rules and any rule a reviewer must be able to quote stay there, and no rule is lost or loosened on the way. Run every command you write, only against a local or throwaway database, never a hosted one; one that cannot run here is marked so, with where it runs instead. The reason: Claude Code runs a repository's own verify skill before each commit (version 2.1.286 or later), and `CLAUDE.md` is read in full at the start of every session while a skill is read only when used.
+
+## 5. The principle files
+
+If `docs/PRODUCT.md`, `docs/DESIGN.md` or `docs/SECURITY.md` is missing, draft it from the master's `templates/`, one page each, only from what the owner already decided and what the repository shows, linking to long documents instead of copying them. In `docs/SECURITY.md` every "Not a worry" line stays marked unconfirmed, and counts for nothing, until the owner says yes to it; ask with one short list. In a public repository nothing unconfirmed goes in the file: ask first, and a line that would help an attacker stays in project memory even after the yes. Name the three files and when to read each in one line of `CLAUDE.md` (or `AGENTS.md`, as in step 2), as plain paths, never with an `@`, which would load them into every session.
 
 ## 6. The reviewer
 
@@ -56,4 +56,4 @@ Run `/supermemory:status`. If the repository has no `.claude/.supermemory-claude
 
 ## 9. Finish
 
-Land the repository changes in one pull request, reviewed under the standard it adds (this first copy is reviewed like any change; only the robot's later updates skip review). In a repository whose default branch takes direct pushes and has no history of pull requests, commit them to the default branch with the message "Set up the owner's way of working" instead. Then report in a few lines: shared copies, robot access, CLAUDE.md, verify skill, principle files, deny rules, reviewer, decision cards, Supermemory.
+Land the repository changes in one pull request, reviewed under the standard it adds (this first copy is reviewed like any change; only the robot's later updates skip review). In a repository whose default branch takes direct pushes and has no history of pull requests, commit them to the default branch with the message "Set up the owner's way of working" instead. Then report in a few lines: shared copies, robot access, CLAUDE.md, deny rules, verify skill, principle files, reviewer, decision cards, Supermemory.
