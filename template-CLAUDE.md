@@ -10,9 +10,12 @@
 
 <!-- One paragraph: what it does, who uses it, where it runs. -->
 
+Read `docs/PRODUCT.md` before changing what it does, `docs/DESIGN.md` before changing a screen, and `docs/SECURITY.md` before changing who can see or do what.
+
 ## Commands
 
-<!-- Exact commands to set up, run, test, lint and build. -->
+<!-- Exact commands to set up, run, test, lint and build. How to check a change goes in
+     .claude/skills/verify/SKILL.md, not here. -->
 
 ## Production
 
