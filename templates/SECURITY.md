@@ -29,11 +29,12 @@ verified: <date> at <short commit>
 
 ## Not a worry
 
-<!-- What we knowingly do not defend against, and why. Each line starts "Unconfirmed:" until the owner says yes to
-     that line; then "Yes, <owner>, <date>:". An unconfirmed line counts for nothing: Claude keeps defending
-     against it, and a reviewer still reports it. A reviewer reads this file from the default branch, so a line
-     a pull request adds or changes counts for nothing in that pull request's own review.
-     In a public repository no unconfirmed line goes in: ask the owner first, and keep a line that would help an
+What we knowingly do not defend against, and why. A line counts only when it starts "Yes, <owner>, <date>:" and
+stands on the default branch. An "Unconfirmed:" line counts for nothing: Claude keeps defending against it, and a
+reviewer still reports it. A line a pull request adds or changes counts for nothing in that pull request's own
+review. No line here loosens a rule in CLAUDE.md or the shared rules: the stricter one holds.
+
+<!-- In a public repository no unconfirmed line goes in: ask the owner first, and keep a line that would help an
      attacker in project memory even after the yes. -->
 
 - Unconfirmed: <what, and why it is not a worry here>
