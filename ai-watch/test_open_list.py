@@ -122,6 +122,41 @@ class TheList(Base):
         self.assertEqual([i["id"] for i in self.items()], ["2026-12-23T020000Z/F02"])
         self.assertIn("The old line is gone.", self.page())
 
+    def test_a_date_about_the_macs_versions_closes_when_the_mac_shows_them_and_not_before(self):
+        self.a_run(record("F01", "do_by_a_date", by_date="2027-02-16"))
+        self.main()
+        state = self.state()
+        state["items"][0]["mac_needs"] = {"claude_code": "2.1.345", "claude_desktop": "19.9903.1"}
+        self.put("open-list.json", state)
+        for code, desktop, still_open in (("2.1.330", "19.39161.7", 1), ("2.1.356", "", 1), ("2.1.356", "19.39161.7", 0)):
+            self.put("places-kept/facts/mac-today.json", {"claude_code": code, "claude_desktop": desktop})
+            self.main()
+            self.assertEqual(len(self.items()), still_open, code)
+
+    def test_a_mac_that_may_work_with_old_rules_is_one_item_until_it_is_well_again(self):
+        well = {"checked": "2026-12-22", "rules_updated": True, "rule_file": "one line"}
+        for bad, words in ((dict(well, checked="2026-12-10"), "has not reported since"),
+                           (dict(well, rules_updated=False), "could not fetch"),
+                           (dict(well, rule_file="own text"), "does not just load local.md"),
+                           (dict(well, rule_file="put back"), "does not just load local.md")):
+            self.put("places-kept/facts/mac-today.json", bad)
+            self.main()
+            self.main()
+            self.assertEqual(len(self.items()), 1)
+            self.assertIn(words, self.items()[0]["what"])
+            self.assertIn(words, self.page())
+        self.put("places-kept/facts/mac-today.json", well)
+        self.main()
+        self.assertEqual(self.items(), [])
+
+    def test_an_item_that_closes_by_itself_is_never_joined_with_other_work(self):
+        self.a_run(record("F01", "try_first"), record("F02", "try_first", url="https://example.com/other"))
+        self.main()
+        state = self.state()
+        state["items"][0]["mac_needs"] = {"claude_code": "2.1.345"}
+        with self.assertRaises(ol.Refused):
+            ol.join(state, state["items"][1]["id"], state["items"][0]["id"], "2026-12-23")
+
     def test_a_record_kept_under_another_name_is_listed_too(self):
         self.a_run(record("F01", "fix_now"))
         self.put("days/2026-12-23/watch/2026-12-23T020000Z/accepted/misfiled-record-F02.json", record("F02", "fix_now"))

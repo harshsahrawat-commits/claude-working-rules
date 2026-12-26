@@ -121,7 +121,7 @@ def settled(data):
     another, says no such thing."""
     items = _json(os.path.join(data, "open-list.json"), {}).get("items") or []
     how = {name: i["how"] for i in items if i["closed"]
-           and i["how"] != _load("open_list").CHANGED and not i["how"].startswith("the same as ")
+           and i["how"] not in (_load("open_list").CHANGED, _load("open_list").MAC_READY) and not i["how"].startswith("the same as ")
            for name in i["from"]}
     out, days = [], os.path.join(data, "days")
     for day in sorted(os.listdir(days)) if os.path.isdir(days) else []:

@@ -77,7 +77,7 @@ jobs:
           before=$(git rev-parse HEAD)
           python3 ai-watch/apply.py --master . --data data
           if [ "$(git rev-parse HEAD)" != "$before" ]; then
-            python3 -m unittest scripts/test_public_check.py watch/test_collect.py
+            python3 -m unittest scripts/test_public_check.py watch/test_collect.py mac/test_helper.py
             python3 scripts/public_check.py --scan $(git ls-files)
             if ! git push --quiet origin HEAD:main; then
               git fetch --quiet origin main

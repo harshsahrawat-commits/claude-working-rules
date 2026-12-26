@@ -203,7 +203,7 @@ class OnceOnly(Base):
     def test_a_line_this_program_changed_or_whose_item_was_joined_may_change_again(self):
         self.day(change(), run="2026-12-22T020000Z")
         self.day(change("F09"))
-        for how in (apply._load("open_list").CHANGED, "the same as 2026-12-22T010000Z/F02"):
+        for how in (apply._load("open_list").CHANGED, apply._load("open_list").MAC_READY, "the same as 2026-12-22T010000Z/F02"):
             item = {"closed": "2026-12-22", "outcome": "fix_now", "from": ["2026-12-22T020000Z/F01"], "how": how}
             self.put(self.data, "open-list.json", json.dumps({"items": [item]}))
             self.assertEqual(apply.settled(self.data), [], how)

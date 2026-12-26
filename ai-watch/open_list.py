@@ -33,6 +33,8 @@ KEPT = ("fix_now", "try_first", "do_by_a_date", "look_again_later", "told_to_you
 COUNTED = ("already_followed", "not_for_us")
 TOLD_DAYS = 7
 CHANGED = "the rule was changed"
+MAC_READY = "the Mac has what it needs"
+MAC_DAYS = 7                                    # a Mac that was shut for a few days is no trouble
 AGAIN_DAYS = 7                                  # when two readers disagree, look again after a week
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -116,6 +118,34 @@ def _left(data, name):
             for c in report.get("for_threads") or [] if c["finding"] == finding]
 
 
+def _new_enough(have, need):
+    parts = lambda v: [int(n) for n in re.findall(r"\d+", v or "")]
+    return bool(parts(have)) and parts(have) >= parts(need)
+
+
+def _mac_quiet(items, mac, today):
+    """One item while the Mac's daily facts say its rules may be old, or stop coming. It closes by itself."""
+    if not mac.get("checked"):
+        return                                   # the Mac helper has not sent its first facts yet
+    why = ""
+    if _day(mac["checked"]) + datetime.timedelta(days=MAC_DAYS) < _day(today):
+        why = f"Your Mac has not reported since {mac['checked']}, so it may be working with old rules."
+    elif not mac.get("rules_updated", True):
+        why = "Your Mac could not fetch the latest rules from GitHub, so it may be working with old ones."
+    elif mac.get("rule_file") != "one line":
+        why = "The rule file on your Mac does not just load local.md, so a rule change may not reach it."
+    there = next((i for i in items if not i["closed"] and i["id"].startswith("mac-helper/")), None)
+    if there and not why:
+        there.update(closed=today, how=MAC_READY)
+    elif there:
+        there["what"] = why
+    elif why:
+        items.append({"id": f"mac-helper/{today}", "what": why, "outcome": "do_by_a_date", "url": "", "by_date": today,
+                      "look_again_on": "", "settles": "", "do": ["Ask Claude to look at the Mac helper's log on the Mac."],
+                      "readers_agree": True, "unchecked": False, "why_not": "", "from": [f"mac-helper/{today}"],
+                      "also": [], "opened": today, "closed": "", "how": "", "answer": ""})
+
+
 def update(state, data, today):
     """Read the runs not read before, close what was settled by itself, and return the new state."""
     items = state.setdefault("items", [])
@@ -146,8 +176,14 @@ def update(state, data, today):
             if a["state"] == "changed"}
     held = {f"{a['run']}/{a['finding']}": a["why"] for a in _json(os.path.join(data, "applied.json"), [])
             if a["state"] == "held"}
+    mac = _json(os.path.join(data, "places-kept", "facts", "mac-today.json"), {})
+    _mac_quiet(items, mac, today)
     for item in items:
         if item["closed"]:
+            continue
+        needs = item.get("mac_needs")            # versions the Mac has to have; the Mac's own daily facts show them
+        if needs and all(_new_enough(mac.get(tool), version) for tool, version in needs.items()):
+            item.update(closed=today, how=MAC_READY)
             continue
         item["held"] = next((held[i] for i in item["from"] if i in held), "")
         if item["outcome"] == "fix_now" and any(i in made for i in item["from"]) and not item.get("part_done"):
@@ -181,6 +217,8 @@ def join(state, name, into, today):
         raise Refused("an item cannot join itself")
     if [one[k] for k in ("outcome", "by_date", "look_again_on")] != [other[k] for k in ("outcome", "by_date", "look_again_on")]:
         raise Refused("the two have another date or another kind, so joining would lose one; close one with its reason")
+    if one.get("mac_needs") != other.get("mac_needs"):
+        raise Refused("one of the two closes by itself when the Mac has a version, so the other's work would go with it")
     other["from"] += [i for i in one["from"] if i not in other["from"]]
     other["also"] += [w for w in [one["what"], *one["also"]] if w != other["what"] and w not in other["also"]]
     if one["settles"] and one["settles"] != other["settles"]:

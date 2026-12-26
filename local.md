@@ -1,17 +1,15 @@
-<!-- Copy of ~/.claude/CLAUDE.md from the owner's Mac, copied whole.
-     Never edit it here: change the Mac's own file, and this copy follows within a minute.
-     scripts/public_check.py holds a copy back only when it holds something shaped like a key. -->
-
 # Claude on the owner's Mac
 
-<!-- This is ~/.claude/CLAUDE.md. It holds only the rules for this Mac. The rules for every
-     project come from each repository's docs/working-rules.md, a copy of the owner's master. -->
+<!-- Only the rules for this Mac. Change them here, in the master claude-working-rules: the Mac's own
+     ~/.claude/CLAUDE.md is one line that loads this file from ~/.claude-master-copy, which the Mac helper
+     (mac/copy.sh) brings up to date at log-in and each night. The rules for every project come from each
+     repository's docs/working-rules.md. -->
 
 ## This Mac
 
 - **A repository without `docs/working-rules.md` is not set up yet.** Before its first pull request, run the skill `project-setup` (if it is not listed, follow `project-setup.md` in the master instead), and say so in one line. Until then the shared rules are the master's `working-rules.md` (github.com/harshsahrawat-commits/claude-working-rules): read it.
-- **Keep 15 to 20 percent of the Mac's memory free.** Check free memory before every heavy step (a build, a local stack, a browser walk-through) and never start one that would push it below 15 percent. Run heavy jobs one at a time.
-- **Docker:** you may start Docker Desktop with `open -a Docker` from the home folder after checking memory. Never start it from a worktree. To quit it, the owner presses Quit; never "Reset to factory defaults".
+- **One heavy job at a time.** A light job just runs. Only a heavy one (the full checks or a full build beside Docker, a large data load) looks at free memory first and waits while macOS reports memory pressure (the owner, 22 December 2026, because nearly everything now runs in the cloud).
+- **Docker:** you may start Docker Desktop with `open -a Docker` from the home folder. Never start it from a worktree. To quit it, the owner presses Quit; never "Reset to factory defaults".
 - **Never edit shell profiles** (`~/.zshrc`, `~/.zprofile`). The owner adds keys and exports themselves.
 - **When auto mode refuses a step, or asks about one you cannot approve** (a secret search, a change to a shared setting, an edit to a CLAUDE.md), write the exact Terminal line for the owner to paste, one line per step.
 - **Browser checks use Claude in Chrome on this Mac.** Say which browser you are using, and warn before anything opens a sign-in pop-up.
