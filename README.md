@@ -10,7 +10,7 @@ Harsh's rules for how Claude works, in every project, and one place that shows h
 - `project-setup.md`: the steps that bring a repository into this way of working (the skill `project-setup` follows them).
 - `project-instructions-starter.md`: the instructions to paste into a new Claude Code project's settings.
 - `projects/<repository>/CLAUDE.md`: a copy of each project's own CLAUDE.md, copied whole. The public check (`scripts/public_check.py`) holds a copy back only when it holds something shaped like a key.
-- `ai-watch/`: the AI watch, built from 21 December 2026: Claude agents read what is new under the links Harsh gave and judge whether, where and how it applies to these rules. Its paid jobs are switched off since 26 December 2026, when Harsh chose to retire the agents.
+- `ai-watch/`: the check that no two places of the rules contradict each other. It is what is left of the AI watch, whose agents Harsh retired on 26 December 2026.
 - `digests/`: what the weekly Anthropic watch found in December 2026, and Harsh's answers. That watch is gone.
 
 A robot (the GitHub App `claude-rules-sync-harsh`, run by `.github/workflows/sync.yml`) copies the first two, within minutes of each change, into `docs/working-rules.md` and `docs/code-review.md` of every repository that already holds `docs/working-rules.md`. Each copy arrives as a pull request that changes only those files, runs the repository's checks and merges itself. A repository joins through the skill `project-setup`, or by following `project-setup.md` where the skill is missing. The same robot's key reads each joined project's CLAUDE.md once an hour (`.github/workflows/copies.yml`).

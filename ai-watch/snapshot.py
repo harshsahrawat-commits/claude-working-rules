@@ -1,9 +1,8 @@
-"""Builds the day's `places/` folder: the snapshot of the owner's rule files that the judge and the second reader read.
+"""Builds a `places/` folder: the snapshot of the owner's rule files that agree.py compares.
 
-The judge quotes a line of a file under `places/` and checks.py opens that line again, so the snapshot must be
-whole and must say which places are files of it. No model is involved. The snapshot is built from:
+A place missing from the snapshot would go unchecked, so it must be whole. No model is involved. It is built from:
 
-  - this repository (the master) at the commit the daily job runs on: its shared rule files, its own CLAUDE.md,
+  - this repository (the master) as checked out: its shared rule files, its own CLAUDE.md,
     the copies of each project's CLAUDE.md it keeps under `projects/`, and the Mac's rule file `local.md`;
   - the folder `places-kept/` of the private repository `ai-watch`: the facts no rule file shows (the
     inventory, the Mac's tools, what a search of each repository found) and the rule files of repositories the

@@ -5,16 +5,15 @@ two sentences and know that they disagree, so this one checks what can be checke
 
   - every place that names a model names the version the shared rules name (the line of working-rules.md that
     begins "Choose the model for the job, latest generation only (...)" is the source);
-  - no place still holds the words of a rule the owner took back (the list in ai-watch/agree.json);
-  - after a change, the replaced line is not left standing word for word in another place.
+  - no place still holds the words of a rule the owner took back (the list in ai-watch/agree.json).
 
-Everything else stays with the judge, who must name every place that says the same thing. A line that tells
+It cannot see two sentences that disagree in other words. A line that tells
 the history ("in place of Opus 5.5") is no contradiction, and agree.json lists the lines that may differ.
 
   python3 ai-watch/agree.py --places <folder> --report <file.json>
 
-<folder> is the day's snapshot (ai-watch/snapshot.py); its facts/ describe, so they are not compared. The
-report holds the lines; the public log gets counts. Tests: ai-watch/test_agree.py.
+<folder> is the snapshot (ai-watch/snapshot.py); its facts/ describe, so they are not compared. The
+report holds the lines; the public log gets counts, also of those the last report did not hold. Tests: ai-watch/test_agree.py.
 """
 import argparse
 import json
@@ -27,7 +26,6 @@ RULES = "master/working-rules.md"
 NAMED = re.compile(r"latest generation only \(([^)]*)\)")
 MODEL = re.compile(r"\b(Opus|Sonnet|Haiku|Fable) (\d+(?:\.\d+)?)\b|\bclaude-(opus|sonnet|haiku|fable)-(\d+)(?:-(\d)(?!\d))?")
 HISTORY = re.compile(r"\b(?:in place of|instead of|moved\b[^.;]*?\bfrom|replaced|came after)\b")
-LONG_ENOUGH = 40
 
 
 class Broken(Exception):
@@ -90,18 +88,6 @@ def contradictions(texts, table):
     return out
 
 
-def introduced(before, after, replaced, table):
-    """The contradictions a change brings: those not there before it, and its old lines left in other places."""
-    known = {(c["file"], c["words"], c["what"]) for c in contradictions(before, table)}
-    new = [c for c in contradictions(after, table) if (c["file"], c["words"], c["what"]) not in known]
-    old = {line.strip() for line in replaced if len(line.strip()) >= LONG_ENOUGH}
-    for file in sorted(after):
-        for number, line in enumerate(after[file].split("\n"), 1):
-            if line.strip() in old:
-                new.append({"file": file, "line": number, "words": line.strip(), "what": "still holds the line that was replaced"})
-    return new
-
-
 def read(places):
     """The rule files of a snapshot: {path under places/: text}."""
     texts = {}
@@ -126,9 +112,16 @@ def main(argv=None):
     except Broken as error:
         print(f"contradictions: stopped: {error}")
         return 2
+    # What the last list held already is not new, also when it moved to another line of its file.
+    known = set()
+    if os.path.isfile(args.report):
+        with open(args.report, encoding="utf-8") as f:
+            known = {(c["file"], c["words"], c["what"]) for c in json.load(f)["contradictions"]}
+    new = [c for c in got if (c["file"], c["words"], c["what"]) not in known]
     with open(args.report, "w", encoding="utf-8") as f:
         json.dump({"contradictions": got}, f, indent=1, ensure_ascii=False)
     print(f"contradictions between places: {len(got)} in {len({c['file'] for c in got})} files")
+    print(f"new since the last list: {len(new)}")
     return 0
 
 

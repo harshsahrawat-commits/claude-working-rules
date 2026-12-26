@@ -65,32 +65,6 @@ class Contradictions(unittest.TestCase):
             agree.contradictions({MAC: "x"}, FACTS)
 
 
-class AfterAChange(unittest.TestCase):
-    OLD = "- **Always warn before a sign-in window opens, and say which browser is used.**"
-    NEW = "- **Never open a sign-in window without a yes from the owner first.**"
-
-    def test_a_contradiction_that_was_there_before_never_holds_a_change(self):
-        before = {WR: MODELS, SITE: "Review on Opus 5.5."}
-        after = dict(before, **{WR: MODELS + "\nA new rule."})
-        self.assertEqual(agree.introduced(before, after, [], FACTS), [])
-
-    def test_a_change_of_the_models_shows_every_place_left_behind(self):
-        before = {WR: MODELS, SITE: "Build on Opus 5.6.", MAC: "Build on Opus 5.6 here."}
-        after = dict(before, **{WR: MODELS.replace("Opus 5.6", "Opus 6")})
-        self.assertEqual([c["file"] for c in agree.introduced(before, after, [], FACTS)], [MAC, SITE])
-
-    def test_the_replaced_line_left_word_for_word_in_another_place_is_found(self):
-        before = {WR: MODELS + "\n" + self.OLD, SITE: "# Site\n  " + self.OLD}
-        after = dict(before, **{WR: MODELS + "\n" + self.NEW})
-        got = agree.introduced(before, after, [self.OLD], FACTS)
-        self.assertEqual([(c["file"], c["line"]) for c in got], [(SITE, 2)])
-
-    def test_a_short_line_that_repeats_by_nature_is_not_compared(self):
-        before = {WR: MODELS + "\n## Production", SITE: "## Production"}
-        after = dict(before, **{WR: MODELS})
-        self.assertEqual(agree.introduced(before, after, ["## Production"], FACTS), [])
-
-
 class Program(unittest.TestCase):
     def test_the_report_holds_the_lines_and_the_public_log_only_counts(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -104,7 +78,26 @@ class Program(unittest.TestCase):
             with open(report) as f:
                 got = json.load(f)["contradictions"]
             self.assertEqual([(c["file"], c["words"]) for c in got], [(SITE, "Review on Opus 5.5.")])
-            self.assertEqual(out.getvalue(), "contradictions between places: 1 in 1 files\n")
+            self.assertEqual(out.getvalue(), "contradictions between places: 1 in 1 files\nnew since the last list: 1\n")
+
+    def test_only_a_contradiction_the_last_list_did_not_hold_counts_as_new(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            report = os.path.join(tmp, "r.json")
+
+            def run(site):
+                for name, text in {WR: MODELS, SITE: site}.items():
+                    os.makedirs(os.path.dirname(os.path.join(tmp, "places", name)), exist_ok=True)
+                    with open(os.path.join(tmp, "places", name), "w") as f:
+                        f.write(text)
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out):
+                    self.assertEqual(agree.main(["--places", os.path.join(tmp, "places"), "--report", report]), 0)
+                return out.getvalue().split("\n")[1]
+
+            self.assertEqual(run("Review on Opus 5.5.\nBuild on Sonnet 5.5."), "new since the last list: 2")
+            self.assertEqual(run("A new line above.\nReview on Opus 5.5.\nBuild on Sonnet 5.5."), "new since the last list: 0")
+            self.assertEqual(run("Review on Opus 5.5."), "new since the last list: 0")
+            self.assertEqual(run("Review on Opus 5.5.\nHelp on Haiku 4.5."), "new since the last list: 1")
 
     def test_the_real_table_reads_and_every_allowed_line_says_why(self):
         facts = agree.facts()
