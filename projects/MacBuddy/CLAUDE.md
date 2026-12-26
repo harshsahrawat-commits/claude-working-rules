@@ -1,4 +1,4 @@
-<!-- Copy of CLAUDE.md from harshsahrawat-commits/MacBuddy at commit b902c8f, copied whole on 2026-12-22.
+<!-- Copy of CLAUDE.md from harshsahrawat-commits/MacBuddy at commit 21e5484, copied whole on 2026-12-26.
      Never edit it here: change the project's own file, and this copy follows within the hour.
      scripts/public_check.py holds a copy back only when it holds something shaped like a key. -->
 
@@ -14,9 +14,11 @@
 
 Mac Buddy, a native macOS app in Swift: a small floating companion, Pebble, that shows CPU, graphics and memory use, gives calm advice, and keeps its history on the Mac. It is public source code that people build themselves (`README.md`); there is no server, no account and no download yet.
 
+Three one-page notes: read `docs/PRODUCT.md` before planning what the app does, `docs/DESIGN.md` before changing a view, a message or Pebble, and `docs/SECURITY.md` before touching saved history, the installer or the readers of the Mac, or reviewing such a change.
+
 ## Commands
 
-`CONTRIBUTING.md` holds them. They need an Apple-silicon Mac: `./scripts/build.sh`, then `./scripts/check.sh`, `./scripts/scheduler-check.sh`, `python3 scripts/install-checks.py` and the app's own `--runtime-checks`. `swift test` is not the way in. A cloud session cannot build the app; its pull request's check does, on GitHub's Mac.
+`CONTRIBUTING.md` holds them; they need an Apple-silicon Mac. How to check a change with them, on a Mac or in a cloud session (which cannot build the app), is the skill `verify` (`.claude/skills/verify/SKILL.md`).
 
 ## Production
 
