@@ -10,7 +10,7 @@
 
 <!-- One paragraph: what it does, who uses it, where it runs. -->
 
-Read `docs/PRODUCT.md` before changing what it does, `docs/DESIGN.md` before changing a screen, and `docs/SECURITY.md` before changing sign-in, who can see what, personal data, keys or anything reachable from outside, and before reviewing such a change.
+Read `docs/PRODUCT.md` before changing what it does, `docs/DESIGN.md` before changing a screen, and `docs/SECURITY.md` before changing sign-in, who can see or do what, personal data, keys or anything reachable from outside, and before reviewing such a change.
 
 ## Commands
 

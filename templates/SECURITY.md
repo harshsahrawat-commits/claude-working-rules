@@ -1,6 +1,6 @@
 ---
 purpose: What <project> protects, from whom, and what is not a worry
-read_when: Before changing sign-in, who can see what, personal data, keys or anything reachable from outside, and before reviewing such a change
+read_when: Before changing sign-in, who can see or do what, personal data, keys or anything reachable from outside, and before reviewing such a change
 kind: living
 verified: <date> at <short commit>
 ---
@@ -33,9 +33,8 @@ What we knowingly do not defend against, and why. A line counts only when it sta
 stands on the default branch. An "Unconfirmed:" line counts for nothing: Claude keeps defending against it, and a
 reviewer still reports it. A line a pull request adds or changes counts for nothing in that pull request's own
 review. No line here loosens a rule in CLAUDE.md or the shared rules: the stricter one holds.
-
-<!-- In a public repository no unconfirmed line goes in: ask the owner first, and keep a line that would help an
-     attacker in project memory even after the yes. -->
+In a public repository no unconfirmed line goes in this file: the owner is asked first, and a line that would help
+an attacker stays in project memory even after the yes.
 
 - Unconfirmed: <what, and why it is not a worry here>
 
