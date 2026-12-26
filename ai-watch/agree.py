@@ -75,16 +75,21 @@ def contradictions(texts, table):
     """Every line that says otherwise than the rules today: file, line, its words, and what is wrong."""
     current, out = named(texts), []
     for file in sorted(texts):
-        allowed = [a["contains"] for a in table["allowed"] if a["file"] == file]
+        mine = [a for a in table["allowed"] if a["file"] == file]
+        allowed = [a["contains"] for a in mine if "contains" in a]
+        excused = [a["only_words"] for a in mine if "only_words" in a]
         for number, line in enumerate(texts[file].split("\n"), 1):
             if any(words in line for words in allowed):
                 continue
+            whole = line.strip()
+            for words in excused:
+                line = line.replace(words, " " * len(words))
             wrong = {f"names {family} {version}, the shared rules name {family} {current[family]}"
                      for family, version, at in _models(line)
                      if family in current and version != current[family] and not _is_history(line, at)}
             wrong |= {f"still holds a rule dropped on {d['since']}: {d['what']}"
                       for d in table["dropped"] if _holds(d["pattern"], line)}
-            out += [{"file": file, "line": number, "words": line.strip(), "what": what} for what in sorted(wrong)]
+            out += [{"file": file, "line": number, "words": whole, "what": what} for what in sorted(wrong)]
     return out
 
 

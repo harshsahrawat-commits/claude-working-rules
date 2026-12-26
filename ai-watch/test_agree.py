@@ -58,6 +58,12 @@ class Contradictions(unittest.TestCase):
         self.assertEqual(found({SITE: "Opus 5.5 inside the product.\nReview on Opus 5.5."}, facts),
                          [(SITE, 2, "names Opus 5.5, the shared rules name Opus 5.6")])
 
+    def test_allowing_a_few_words_leaves_the_rest_of_their_line_checked(self):
+        facts = dict(FACTS, allowed=[{"file": SITE, "only_words": "on Opus 5.5 or later it hides", "why": "a fact"}])
+        self.assertEqual(found({SITE: "Check it, for on Opus 5.5 or later it hides nits."}, facts), [])
+        self.assertEqual(found({SITE: "On a phone, on Opus 5.5 or later it hides nits. Check it on Sonnet 5.5."}, facts),
+                         [(SITE, 1, "names Sonnet 5.5, the shared rules name Sonnet 5.6")])
+
     def test_shared_rules_that_no_longer_name_the_models_stop_the_check(self):
         with self.assertRaises(agree.Broken):
             agree.contradictions({WR: "nothing"}, FACTS)
@@ -101,7 +107,7 @@ class Program(unittest.TestCase):
 
     def test_the_real_table_reads_and_every_allowed_line_says_why(self):
         facts = agree.facts()
-        self.assertTrue(all(a["why"] and a["file"] and a["contains"] for a in facts["allowed"]))
+        self.assertTrue(all(a["why"] and a["file"] and (a.get("contains") or a.get("only_words")) for a in facts["allowed"]))
         self.assertEqual(found({MAC: "effort: xhigh"}, facts), [(MAC, 1, "still holds a rule dropped on 2026-12-08: effort above high")])
 
     def test_a_line_that_forbids_a_dropped_rule_is_no_contradiction_and_capitals_do_not_hide_one(self):
