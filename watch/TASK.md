@@ -33,7 +33,7 @@ When it has run, open that Saturday's run from the **Scheduled** page and answer
 
 ## 3. The Mac helper (once, 1 minute, in Terminal)
 
-It keeps the Mac on the rules of `local.md`: at log-in and once a night it brings `~/.claude-master-copy` up to date, keeps `~/.claude/CLAUDE.md` the one line that loads `local.md`, and sends the versions and the model and effort settings of the Mac's Claude tools to the owner's private repository. It pushes nothing here.
+It keeps the Mac on the rules of `local.md`: at log-in and once a night it brings `~/.claude-master-copy` up to date and keeps `~/.claude/CLAUDE.md` the one line that loads `local.md`. It sends nothing off the Mac.
 
 ```bash
 [ -d ~/.claude-master-copy ] || git clone https://github.com/harshsahrawat-commits/claude-working-rules.git ~/.claude-master-copy; bash ~/.claude-master-copy/mac/install.sh

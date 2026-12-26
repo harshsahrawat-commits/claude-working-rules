@@ -141,8 +141,8 @@ A snapshot of the places the owner's way of working lives in, taken on {day}.
   `CLAUDE.md` is the master's own.
 - `projects/<repository>/`: each repository's own rule files. In rahat-app, `docs/working-rules.md` and
   `docs/code-review.md` are word-for-word copies of the two files in `master/`, so they are not repeated here.
-- `facts/`: what no rule file shows. `inventory.md` lists every place by id, `mac.md` and `mac-today.json` the
-  tools on the Mac, `repositories.md` what a search of each repository found.
+- `facts/`: what no rule file shows. `inventory.md` lists every place by id, `mac.md` the tools on the Mac,
+  `repositories.md` what a search of each repository found.
 
 Quote a line of a file here by its whole path, its line number and its words. The whole path begins with
 `places/`: the first file above is `places/master/working-rules.md`, not `master/working-rules.md`.
